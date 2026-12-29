@@ -96,3 +96,18 @@ Render enables `JARVIS_PUBLIC_FEEDS_AUTOSYNC=true` for a bounded background refr
 The landing page makes no application API calls until the workspace opens. The Three.js core and charts are lazy-loaded separately; the particle renderer pauses off-screen and in hidden tabs, uses reduced density on smaller/low-core devices, and renders only a static scene when reduced motion is requested. The workspace fetches page-specific data, refreshes in visible tabs every 15 seconds, and displays the measured duration of its latest successful data sync (not network ping or a production SLA). Dashboard counters are aggregated in the database; at most 30 full recent events are fetched for charts. Authenticated hashed frontend assets are privately cached; audit/API responses remain uncached.
 
 Use Ctrl/Cmd+K for workspace navigation, Sync now for immediate refresh, and the Sentinel search box to filter the actual audit history. The application remains a controlled simulator; no real email, deletion or access to protected resources is enabled.
+
+### JARVIS voice control
+
+Open the floating **Ask JARVIS** assistant from any page. It has an original CSS holographic avatar, spoken responses through the browser speech synthesis engine, voice recognition through the browser's speech recognition interface, and a typed-command fallback. Available voices vary by OS and browser; an English local voice is preferred when available. Microphone access starts only when explicitly requested; some browsers send speech to their speech service. Do not dictate real credentials or confidential data.
+
+Example commands:
+- "Security status" and "Latest assessment" read actual saved sandbox counts and decisions.
+- "Open Command Center", "Open Agent Lab", "Open Sentinel", "Open Threat Lab", "Open Approvals", "Open Permissions", "Open Reports", and "Open Security Feeds" navigate the workspace.
+- "Assess Summarise the fictional report" prepares a draft. "Submit assessment" requires a visible confirmation showing the exact task and requested permissions before submission to the existing API.
+- "Search audit for report", "Show blocked interactions", "Run scenarios", "Pause agent", "Resume agent", "Explain risk score", and "Explain prompt injection" are supported. State-changing actions and report generation require button confirmation. Human approvals still require manual review in the existing Approval Center.
+- "Refresh dashboard" refreshes the workspace data.
+
+The assistant uses an allowlisted, deterministic command interpreter, not an unrestricted conversational LLM. It does not automatically approve operations, execute external tools, or change server policy ceilings. All simulated assessment, report, and pause operations use existing backend endpoints. Voice UI is lazy-loaded. Browser recognition and synthesis support varies; typed commands remain available.
+
+Verification: `verification/voice-assistant-check.py` is an optional Playwright smoke test for a disposable local server at port 8769 with an empty SQLite database. It mocks speech recognition and synthesis for repeatability, and does not validate physical microphone quality, voice availability, or cloud speech service availability. Start a sandbox-only local server before running the script.

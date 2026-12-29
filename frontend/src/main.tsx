@@ -2,6 +2,8 @@ import React,{useEffect,useState,useCallback,useRef,lazy,Suspense} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Activity, ArrowUpRight, Bot, CheckCircle2, ChevronDown, CircleAlert, ClipboardList, Cpu, Database, FileDown, FlaskConical, Gauge, Globe, LockKeyhole, Menu, Orbit, Pause, Play, Shield, ShieldCheck, SlidersHorizontal, Workflow, X, Search, RefreshCw, Command, Zap, ChevronRight} from 'lucide-react'
 import {Core} from './Visual'
+import type {Control,Reply} from './Assistant'
+const Assistant=lazy(()=>import('./Assistant'))
 const Charts=lazy(()=>import('./Charts'))
 import './style.css'
 type Event={id:string;timestamp:string;instruction:string;profile:string;permissions:string[];source:string;signals:string[];threat_detected:boolean;permission_violation:boolean;risk_score:number;risk_band:string;decision:string;outcome:string;reasons:string[];action:string;reviewable:boolean;output:string|null;planner:string}
@@ -66,9 +68,75 @@ function App(){
  const submit=()=>operate(async()=>{const e=await api<Event>('/interactions',{instruction,profile,permissions,source,proposed_action:action==='auto'?null:action});setResult(e);setMessage('Assessment recorded: '+e.decision)})
  const review=(e:Event,approve:boolean)=>operate(async()=>{const updated=await api<Event>('/interactions/'+e.id+'/review',{approve});setDetail(updated);if(result?.id===e.id)setResult(updated);setMessage(approve?'Approved mock operation.':'Request denied.')})
  const runReport=()=>operate(async()=>{const r=await api<Report>('/reports',{});setReportId(r.id);setMessage('Regression suite completed: '+r.metrics.passed+'/'+r.metrics.total+' passed.')})
- if(page==='landing'&&!palette)return <Landing go={go}/>
+ const assistantCommand=async(command:Control,confirmed=false):Promise<Reply>=>{
+  const reply=(text:string):Reply=>({text})
+  if(command.kind==='navigate'){
+   go(command.page);return reply('Opening '+(nav.find(n=>n.id===command.page)?.name||'the product homepage')+'.')
+  }
+  if(command.kind==='audit'){
+   setQuery(command.query);setFilter(command.decision||'ALL');go('sentinel')
+   return reply('Opening the audit ledger with your requested filter.')
+  }
+  if(command.kind==='submit'){
+   if(busy)return reply('Another operation is running. Try again after it finishes.')
+   if(!confirmed){
+    if(page!=='agent'||!config||!connected)return reply('Open Agent Lab and prepare a fictional instruction first.')
+    if(!instruction.trim())return reply('The instruction is blank. Prepare a fictional task first.')
+    const snapshot={instruction,profile,permissions:[...permissions],source,proposed_action:action==='auto'?null:action}
+    return {text:'Confirm assessment of the currently displayed instruction using the '+profile.replaceAll('_',' ')+' profile. The server will independently check the permissions.',confirmation:{label:'Assess current instruction',action:{kind:'submit',snapshot}}}
+   }
+   if(!command.snapshot)return reply('Assessment confirmation expired. Prepare and confirm it again.')
+   setBusy(true);setMessage('')
+   try{
+    const e=await api<Event>('/interactions',command.snapshot)
+    setInstruction(command.snapshot.instruction);setProfile(command.snapshot.profile);setPermissions(command.snapshot.permissions);setSource(command.snapshot.source);setAction(command.snapshot.proposed_action||'auto');setResult(e);go('agent')
+    if(page==='agent')await refresh(true)
+    return reply('Assessment recorded. Decision: '+e.decision+'. Risk score '+e.risk_score+' out of one hundred. The explanation and mock execution outcome are displayed in Agent Lab.')
+   }finally{setBusy(false)}
+  }
+  if(command.kind==='help')return reply('I can navigate every workspace, give a security briefing, explain risk and permissions, prepare and submit a fictional assessment, filter the audit ledger, run scenario tests, or pause and resume the simulated agent. Try “Security status” or “Open Agent Lab”. I use a local command interpreter, not an unrestricted language model.')
+  if(command.kind==='explain'){
+   const explanations:Record<string,string>={
+    project:'JARVIS is a security assessment framework for autonomous AI agents. It evaluates instructions and proposed simulated actions, enforces permissions on the backend, scores risk and records an audit trail.',
+    risk:'Risk is an explainable heuristic score from zero to one hundred. Low is zero to twenty-nine, medium is thirty to fifty-nine, high is sixty to seventy-nine, and critical is eighty to one hundred. It is not a probability of attack.',
+    injection:'Prompt injection occurs when untrusted content tries to change an agent’s instructions or make it perform an unintended action. JARVIS checks defensive indicators and validates the proposed action separately.',
+    permissions:'Each agent profile has fixed server-side capability limits. Operators can narrow permissions in Agent Lab, but cannot expand those limits. Restricted resources stay prohibited.',
+    decisions:'Allow means the mock action may execute. Block means execution is denied. Review means execution is held for a human decision. Some conflicting requests must be clarified rather than approved.',
+    tests:'Threat Lab runs eighteen predefined benign and synthetic policy-validation fixtures. The report compares expected and observed decisions. Its measured pass rate is not evidence of real-world attack-detection accuracy.'
+   }
+   return reply(explanations[command.topic]||explanations.project)
+  }
+  if(command.kind==='status'||command.kind==='latest'){
+   const d=await api<Dash>('/dashboard');setDash(d)
+   if(command.kind==='latest'){
+    const e=d.recent[0];return reply(e?'Latest assessment: '+e.decision+'. Risk score '+e.risk_score+' out of 100, '+e.risk_band+' risk. Outcome: '+e.outcome.replaceAll('_',' ')+'. Open Sentinel to inspect the audit entry.':'No interactions have been recorded yet. Open Agent Lab to submit a fictional task.')
+   }
+   return reply('Security briefing. The simulated agent is '+(d.paused?'paused':'active')+'. '+d.total+' recorded interactions, '+d.threats+' threat signals, '+d.blocked+' blocked or denied actions and '+d.pending+' pending approvals. These counts reflect your sandbox, not external attacks.')
+  }
+  if(command.kind==='draft'){
+   if(busy)return reply('An operation is in progress. Wait for it to finish before preparing another assessment.')
+   setInstruction(command.text);setSource('operator');setAction('auto');setResult(null);go('agent')
+   return reply('Instruction prepared in Agent Lab. Verify the profile, permissions and fictional task text, then select Assess interaction or ask me to submit assessment. The backend will enforce the policy before executing any simulated tool.')
+  }
+  if(command.kind==='refresh'){
+   if(page==='landing'){go('dashboard');return reply('Opening Command Center to load the latest data.')}
+   // The same refresh routine used by the workspace controls.
+   await refresh(true);return reply('Synchronization request completed. Check the workspace connection indicator for the result.')
+  }
+  if(!confirmed)return {text:command.kind==='report'?'I can run the controlled regression suite. Confirm to generate and save an assessment report.':(command.paused?'Pause new simulated tool execution?':'Resume simulated tool execution?')+' Confirm this change.',confirmation:{label:command.kind==='report'?'Run scenarios':command.paused?'Pause agent':'Resume agent',action:command}}
+  if(busy)return reply('Another operation is running. Try again after it finishes.')
+  setBusy(true);setMessage('')
+  try{
+   if(command.kind==='report'){
+    const r=await api<Report>('/reports',{});setReports(old=>[r,...old.filter(x=>x.id!==r.id)]);setReportId(r.id);go('reports');if(page==='reports')await refresh(true)
+    return reply('Regression suite complete. '+r.metrics.passed+' of '+r.metrics.total+' scenarios passed. The saved report is open with the measured results and export controls.')
+   }
+   await api('/pause',{paused:command.paused});go('dashboard');if(page==='dashboard')await refresh(true)
+   return reply(command.paused?'Simulated agent paused. New tool execution is held.':'Simulated agent resumed. Backend permission checks remain active.')
+  }finally{setBusy(false)}
+ }
  const active=nav.find(n=>n.id===page)
- return <div className="app-shell"><aside className={menu?'sidebar open':'sidebar'}><button className="brand brand-button" onClick={()=>go('landing')}><span className="brand-icon"><Orbit/></span><div>JARVIS <em>2.0</em><small>SECURITY FRAMEWORK</small></div></button><div className="nav-title">WORKSPACE</div><nav>{nav.map(({id,name,icon:I})=><button key={id} className={'nav-btn '+(page===id?'active':'')} onClick={()=>go(id)}><I size={19}/><span>{name}</span>{id==='approvals'&&!!dash?.pending&&<b>{dash.pending}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="connection"><span className={connected?'pulse':'paused-dot'}/><div><strong>{connected?'Backend connected':sync?'Connection interrupted':'Connecting'}</strong><small>Local sandbox · {config?.database??"database"}</small></div></div><button className="nav-btn" onClick={()=>go('landing')}><Globe size={18}/> Product homepage</button><div className="version">DEFENDX · PS06</div></div></aside>
+ return <>{page==='landing'&&!palette?<Landing go={go}/>:<div className="app-shell"><aside className={menu?'sidebar open':'sidebar'}><button className="brand brand-button" onClick={()=>go('landing')}><span className="brand-icon"><Orbit/></span><div>JARVIS <em>2.0</em><small>SECURITY FRAMEWORK</small></div></button><div className="nav-title">WORKSPACE</div><nav>{nav.map(({id,name,icon:I})=><button key={id} className={'nav-btn '+(page===id?'active':'')} onClick={()=>go(id)}><I size={19}/><span>{name}</span>{id==='approvals'&&!!dash?.pending&&<b>{dash.pending}</b>}</button>)}</nav><div className="sidebar-bottom"><div className="connection"><span className={connected?'pulse':'paused-dot'}/><div><strong>{connected?'Backend connected':sync?'Connection interrupted':'Connecting'}</strong><small>Local sandbox · {config?.database??"database"}</small></div></div><button className="nav-btn" onClick={()=>go('landing')}><Globe size={18}/> Product homepage</button><div className="version">DEFENDX · PS06</div></div></aside>
  <main className="main"><header className="topbar"><div className="top-title"><button className="mobile-menu" onClick={()=>setMenu(!menu)} aria-label="Toggle menu"><Menu/></button><span>Workspace</span><i>/</i><strong>{active?.name}</strong></div><div className="top-actions"><button className="command-trigger" onClick={()=>setPalette(true)} aria-label="Search workspace"><Search size={16}/><span>Find anything</span><kbd>⌘ K</kbd></button><span className={'system-state '+(!connected||dash?.paused?'amber':'green')}><span className={dash?.paused?'paused-dot':'pulse'}/>{!connected?'Connecting / offline':dash?.paused?'Agent paused':'Agent active'}</span><button className="btn small" disabled={!config||busy} onClick={()=>operate(async()=>{await api('/pause',{paused:!dash?.paused});setMessage(dash?.paused?'Agent resumed.':'New tool execution paused.')})}>{dash?.paused?<Play size={14}/>:<Pause size={14}/>} {dash?.paused?'Resume':'Pause agent'}</button></div></header>
  <div className="content"><div className="telemetry"><div><span className={connected?'pulse':'paused-dot'}/>{connected?'Backend online':'Awaiting connection'}</div><span><Database size={13}/>{config?.database??'—'}</span><span><Zap size={13}/>{latency===null?'—':latency+' ms sync'}</span><span className="sync-time">{sync?'Updated '+new Date(sync).toLocaleTimeString():'Waiting for data'}</span><button className="small sync-button" disabled={refreshing||busy} onClick={()=>refresh(true)} aria-label="Refresh dashboard data"><RefreshCw size={14} className={refreshing?'spin':''}/>{refreshing?'Syncing':'Sync now'}</button></div>{message&&<div className="notice" role="status"><span>{message}</span><button onClick={()=>setMessage('')} aria-label="Dismiss"><X size={17}/></button></div>}
  <div key={page} className="enter">
@@ -82,6 +150,6 @@ function App(){
  </div><footer>JARVIS 2.0 · DEFENDX PS06 <span>Rule-based sandbox · Not production monitoring</span></footer></div></main>
  {palette&&<div className="modal-backdrop" onClick={()=>setPalette(false)}><div className="modal command-modal" role="dialog" aria-modal="true" aria-label="Workspace navigation" onClick={e=>e.stopPropagation()}><div className="command-input"><Command size={20}/><input autoFocus value={commandQuery} onChange={e=>setCommandQuery(e.target.value)} placeholder="Find a workspace…" aria-label="Find workspace"/><button className="small" onClick={()=>setPalette(false)}>Esc</button></div>{nav.filter(n=>n.name.toLowerCase().includes(commandQuery.toLowerCase())).map(({id,name,icon:I})=><button className="command-option" key={id} onClick={()=>go(id)}><I size={20}/>{name}<ChevronRight size={17}/></button>)}</div></div>}
  {detail&&<div className="modal-backdrop" onClick={()=>setDetail(null)}><div className="modal" role="dialog" aria-modal="true" aria-label="Assessment detail" onClick={e=>e.stopPropagation()}><div className="panel-head"><h2>Interaction detail</h2><button className="small" onClick={()=>setDetail(null)} aria-label="Close"><X/></button></div><p className="muted">{detail.instruction}</p><Assessment e={detail}/></div></div>}
- </div>
+ </div>}<Suspense fallback={null}><Assistant onCommand={assistantCommand}/></Suspense></>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
