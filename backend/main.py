@@ -148,7 +148,7 @@ def pause(req:Pause):
 def runtime_status():
     def work(t):
         shield=shields.state(t)
-        return {"paused":t.paused(),"shield_locked":shield["locked"],"device_count":len(shield["devices"]),"pending":t.pending_count()}
+        return {"paused":t.paused(),"shield_locked":shield["locked"],"device_count":len(shield["devices"]),**shields.sync_summary(shield),"pending":t.pending_count()}
     return storage().read(work)
 @app.get("/api/dashboard")
 def dashboard():
@@ -158,7 +158,7 @@ def dashboard():
         count=lambda predicate:sum(g["count"] for g in groups if predicate(g))
         return {"total":count(lambda g:True),"threats":count(lambda g:g["threat"]),"violations":count(lambda g:g["violation"]),
                 "blocked":count(lambda g:g["outcome"] in ("blocked","denied")),"pending":count(lambda g:g["outcome"]=="pending"),
-                "executed":count(lambda g:g["outcome"] in ("executed","approved")),"paused":t.paused(),"shield_locked":shield["locked"],"device_count":len(shield["devices"]),
+                "executed":count(lambda g:g["outcome"] in ("executed","approved")),"paused":t.paused(),"shield_locked":shield["locked"],"device_count":len(shield["devices"]),**shields.sync_summary(shield),
                 "distribution":{band:count(lambda g:g["band"]==band) for band in ["Low","Medium","High","Critical"]},
                 "activity":[{"timestamp":e["timestamp"],"risk":e["risk_score"],"threat":int(e["threat_detected"])} for e in reversed(events)],
                 "recent":events[:8]}

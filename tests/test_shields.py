@@ -15,7 +15,12 @@ class ShieldsTests(unittest.TestCase):
                     d=c.post("/api/shields/devices",json=payload)
                     self.assertEqual(d.status_code,201)
                     self.assertEqual(len(d.json()["findings"]),1)
-                    self.assertEqual(c.get("/api/dashboard").json()["device_count"],1)
+                    dashboard=c.get("/api/dashboard").json()
+                    self.assertEqual(dashboard["device_count"],1)
+                    self.assertEqual(dashboard["linked_device_count"],1)
+                    self.assertEqual(dashboard["recent_device_count"],1)
+                    self.assertIsNotNone(dashboard["latest_device_sync"])
+                    self.assertEqual(c.get("/api/status").json()["linked_device_count"],1)
                     item=d.json()
                     token=item["sync_token"]
                     path="/api/shields/devices/"+item["id"]
@@ -60,3 +65,4 @@ class ShieldsTests(unittest.TestCase):
         from backend.voice import route_command
         self.assertEqual(route_command("Open OTP Shield")["page"],"otpshield")
         self.assertEqual(route_command("Open Device Shield")["page"],"deviceshield")
+        self.assertEqual(route_command("Lock my phone")["page"],"otpshield")

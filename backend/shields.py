@@ -32,6 +32,16 @@ def public_device(d):return {k:v for k,v in d.items() if k!="sync_hash"}
 def public_state(t):
     s=state(t)
     return {**s,"devices":[{**public_device(d),"linked":bool(d.get("sync_hash"))} for d in s["devices"]]}
+def sync_summary(s):
+    linked=[d for d in s["devices"] if d.get("sync_hash")]
+    stamps=[]
+    for d in linked:
+        try:
+            stamp=datetime.fromisoformat(d["last_sync"])
+            if stamp.tzinfo is not None:stamps.append(stamp)
+        except (KeyError,ValueError,TypeError):continue
+    current=datetime.now(timezone.utc)
+    return {"linked_device_count":len(linked),"recent_device_count":sum(0<=(current-x).total_seconds()<150 for x in stamps),"latest_device_sync":max(stamps).isoformat() if stamps else None}
 def get_device(s,device_id):
     d=next((d for d in s["devices"] if d["id"]==device_id),None)
     if d is None:raise HTTPException(404,"Device record not found.")
