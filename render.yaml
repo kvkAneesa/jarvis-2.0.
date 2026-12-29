@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: jarvis-2-0
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_BACKEND
+        value: mongodb
+      - key: MONGODB_DB
+        value: jarvis_2_0
+      - key: MONGODB_URI
+        sync: false
+      - key: JARVIS_REQUIRE_AUTH
+        value: "true"
+      - key: JARVIS_WEB_PASSWORD
+        sync: false

@@ -5,13 +5,12 @@ DefendX PS06 — Security Assessment Framework for Autonomous AI Agents.
 This is a functional, local-only hackathon prototype. The branding is not a security guarantee. All resources, tool actions and organizational data are fictional. There is no actual email, deletion, private-file access, arbitrary command execution, network scanning, or real-world monitoring. The deterministic agent proposes a mock tool from natural-language intent or an explicit manually selected proposal. No API key is needed.
 
 ## Start on macOS / Linux
-Requires Python 3.10+ (3.12 tested) and Node.js 20+ with npm. From Terminal:
+Requires Python 3.10+ (3.12 tested) and Node.js 20+ with npm if the production frontend has not been built. Clone the repository (or extract the ZIP), then run:
 ```bash
-git clone https://github.com/kvkAneesa/jarvis-2.0..git jarvis-2.0
 cd jarvis-2.0
 bash start.sh
 ```
-Open http://127.0.0.1:8000 in your browser. The script creates a Python virtual environment, installs Python dependencies, installs frontend dependencies and builds the frontend on first run. Internet access is needed for dependency installation. The production build is generated locally and is not tracked in Git. Stop with Ctrl+C. SQLite is stored in `data/jarvis.sqlite3`. Do not expose the local server to the internet; there is no multi-user authentication.
+Open http://127.0.0.1:8000 in your browser. The script creates a Python virtual environment, installs dependencies, and builds the frontend if needed. Internet access may be needed. A downloaded source repository excludes generated build assets. Stop with Ctrl+C. SQLite is stored in `data/jarvis.sqlite3`. Do not expose the local server to the internet; there is no multi-user authentication.
 
 ## Developer workflow
 ```bash
@@ -37,7 +36,7 @@ Use Pause agent to block new requests and pending approvals until resumed. Senti
 ## Implementation
 - React 19, TypeScript, Vite, Tailwind/CSS, Framer Motion, Three.js, Recharts, Lucide.
 - Three.js original animated orbital core; WebGL fallback, reduced-motion handling, capped pixel ratio and 30 fps update loop.
-- FastAPI/Pydantic, SQLite, ReportLab.
+- FastAPI/Pydantic, MongoDB Atlas via PyMongo (when configured), SQLite fallback, ReportLab.
 - Server-side deterministic intent routing and conservative heuristic prompt signal identification. User-selected permissions may only narrow fixed profile ceilings. Protected resources are always prohibited. Unknown intents/conflicts require clarification, and such requests cannot be approved. Sensitive fictional operations require approval, which is rechecked and recorded once within a transaction.
 - Separate stored audit interactions and saved fixture reports. Dashboard totals derive from interaction records; tests are not injected into live monitoring metrics.
 - Score is a heuristic (0–100), not a probability. Detection rates refer to expected threat signals in the narrowly scoped fixture corpus, not a measured real-world model.
@@ -45,6 +44,7 @@ Use Pause agent to block new requests and pending approvals until resumed. Senti
 
 ## Verification
 ```bash
+python -m pip install -r requirements-dev.txt
 (cd frontend && npm ci && npm run build)
 python -m unittest discover -s tests -v
 ```
@@ -61,6 +61,26 @@ Tests include fixture decisions, SQLite persistence, permission narrowing, hard 
 ## Limitations and future work
 - No actual LLM, trained ML classifier or external API adapter is integrated. The no-key deterministic simulator is the working agent mode.
 - The heuristic is not comprehensive against paraphrases, multilingual instructions or unseen attacks. Not a production security product.
-- No multi-user authentication, rate limiting, tamper-evident audit chain, external tool integrations, calibrated risk model, real authorization service or external deployment. Local single-user demo only.
+- Hosted mode has a shared HTTP Basic password gate, not multi-user authentication. No rate limiting, tamper-evident audit chain, external tool integrations, calibrated risk model or enterprise authorization. Single-user/controlled demo only.
 - The dashboard shows local sandbox operations, not a real SOC feed.
 - No actual destructive tools; deletion/email are fictional receipts only.
+
+
+## MongoDB Atlas database
+MongoDB is selected when `MONGODB_URI` is configured, unless `DATABASE_BACKEND=sqlite`. To require MongoDB rather than silently falling back, set `DATABASE_BACKEND=mongodb`.
+1. Create an Atlas database user restricted to read/write the dedicated `jarvis_2_0` database.
+2. Allow the application server's documented outbound IP ranges in Atlas Network Access. Avoid unrestricted access where possible.
+3. Copy `.env.example` to `.env` locally. Set `MONGODB_URI` to the Atlas driver connection string and `MONGODB_DB=jarvis_2_0`. Never commit the populated file, paste the URI in chat, or place it in frontend code.
+4. Launch the app. `GET /api/health` checks storage; the sidebar displays the actual backend type.
+The Mongo adapter stores events, reports, approvals and control state in separate collections. Transactions require a MongoDB replica set (Atlas cluster), and serialize all mutation decisions on one control document. A configured but unreachable MongoDB returns an error rather than silently redirecting writes to SQLite. Existing SQLite data is not automatically migrated.
+The MongoDB tests use mongomock and a test session shim, not a live cluster. Actual replica-set transactions and network connection must be verified against the configured Atlas cluster.
+
+## Render deployment
+The root `render.yaml` and multi-stage `Dockerfile` build the React frontend and serve it through the unchanged FastAPI app. The blueprint requests the free web plan and external MongoDB storage.
+- Connect the GitHub repository to Render and create a Blueprint from the root `render.yaml`.
+- Enter the database connection string directly in Render's secret environment field `MONGODB_URI`, and choose a unique 16+ character shared dashboard password for `JARVIS_WEB_PASSWORD`. Keep `DATABASE_BACKEND=mongodb` and `JARVIS_REQUIRE_AUTH=true`.
+- Configure Atlas to allow the service's actual outbound IP ranges from Render's dashboard.
+- Open the resulting HTTPS URL and sign in using username `jarvis` and the password you set.
+- Check `/api/health` for readiness and run the 18 controlled scenarios.
+
+The auth gate denies unsecured hosted operations and rejects cross-origin writes. No paid plan is configured. Render free services may sleep; MongoDB Atlas handles database durability independently. The container has not been built in an environment with Docker yet, and deployment requires a connected Render account and Atlas secret configuration.

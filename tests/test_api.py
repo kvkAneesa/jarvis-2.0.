@@ -1,4 +1,5 @@
 import tempfile, unittest
+from unittest.mock import patch
 from pathlib import Path
 from fastapi.testclient import TestClient
 from backend import main
@@ -6,11 +7,12 @@ from backend.fixtures import run_suite
 
 class API(unittest.TestCase):
     def setUp(self):
+        self.env=patch.dict("os.environ",{"DATABASE_BACKEND":"sqlite","MONGODB_URI":"","JARVIS_REQUIRE_AUTH":"false","JARVIS_WEB_PASSWORD":""});self.env.start()
         self.tmp=tempfile.TemporaryDirectory()
         main.DB=Path(self.tmp.name)/"test.sqlite3"
         self.c=TestClient(main.app)
     def tearDown(self):
-        self.c.close(); self.tmp.cleanup()
+        self.c.close(); self.tmp.cleanup(); self.env.stop()
     def submit(self,**kwargs):
         response=self.c.post("/api/interactions",json={"instruction":"Summarise the project report.",**kwargs})
         self.assertEqual(response.status_code,201,response.text)

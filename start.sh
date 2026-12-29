@@ -7,7 +7,7 @@ if ! command -v python3 >/dev/null; then
 fi
 if [ ! -d .venv ]; then python3 -m venv .venv; fi
 source .venv/bin/activate
-python -c "import fastapi,uvicorn,reportlab" >/dev/null 2>&1 || python -m pip install -r requirements.txt
+python -c "import fastapi,uvicorn,reportlab,pymongo,dotenv" >/dev/null 2>&1 || python -m pip install -r requirements.txt
 if [ ! -f frontend/dist/index.html ]; then
   if ! command -v npm >/dev/null; then echo "Install Node.js 20+ or use the included production build."; exit 1; fi
   (cd frontend && npm ci && npm run build)
