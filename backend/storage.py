@@ -31,6 +31,14 @@ class SQLiteTransaction:
         self.c.execute("INSERT INTO settings VALUES ('paused',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",("1" if paused else "0",))
     def events(self):
         return [json.loads(r["payload"]) for r in self.c.execute("SELECT payload FROM events ORDER BY created_at DESC")]
+    def dashboard_data(self):
+        groups=self.c.execute("""SELECT json_extract(payload,'$.risk_band') AS band,
+            json_extract(payload,'$.outcome') AS outcome,
+            json_extract(payload,'$.threat_detected') AS threat,
+            json_extract(payload,'$.permission_violation') AS violation, COUNT(*) AS count
+            FROM events GROUP BY band,outcome,threat,violation""").fetchall()
+        recent=[json.loads(r["payload"]) for r in self.c.execute("SELECT payload FROM events ORDER BY created_at DESC LIMIT 30")]
+        return [dict(g) for g in groups],recent
     def get_event(self,id):
         row=self.c.execute("SELECT payload FROM events WHERE id=?",(id,)).fetchone()
         return json.loads(row["payload"]) if row else None
@@ -57,6 +65,7 @@ class SQLiteStore:
         try:
             c.execute("PRAGMA foreign_keys=ON")
             c.execute("CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL)")
+            c.execute("CREATE INDEX IF NOT EXISTS events_created_at ON events(created_at DESC)")
             c.execute("CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), created_at TEXT NOT NULL, decision TEXT NOT NULL)")
             c.execute("CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL)")
             c.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
@@ -93,6 +102,13 @@ class MongoTransaction:
         return {k:v for k,v in doc.items() if k!="_id"} if doc is not None else None
     def events(self):
         return [self.public(d) for d in self.db.events.find({},session=self.session).sort("timestamp",-1)]
+    def dashboard_data(self):
+        # Aggregate counters inside MongoDB; only the 30 recent full events cross the network.
+        groups=self.db.events.aggregate([{"$group":{"_id":{"band":"$risk_band","outcome":"$outcome",
+            "threat":"$threat_detected","violation":"$permission_violation"},"count":{"$sum":1}}}],session=self.session)
+        counts=[{**g["_id"],"count":g["count"]} for g in groups]
+        recent=[self.public(d) for d in self.db.events.find({},session=self.session).sort("timestamp",-1).limit(30)]
+        return counts,recent
     def get_event(self,id):
         return self.public(self.db.events.find_one({"_id":id},session=self.session))
     def insert_event(self,e):

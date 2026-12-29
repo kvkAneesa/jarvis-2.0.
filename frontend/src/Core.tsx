@@ -8,14 +8,14 @@ export function Core({compact=false}:{compact?:boolean}){
     const el=host.current;if(!el)return
     let renderer:THREE.WebGLRenderer
     try{renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'})}catch{setFallback(true);return}
-    const dpr=Math.min(devicePixelRatio,1.5)
+    const low=compact||matchMedia('(max-width: 740px)').matches||(navigator.hardwareConcurrency||8)<=4;const dpr=Math.min(devicePixelRatio,low?1:1.5)
     renderer.setPixelRatio(dpr);renderer.setClearColor(0x000000,0);el.appendChild(renderer.domElement)
     const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(38,1,.1,100)
     camera.position.set(0,0,6.3)
     const group=new THREE.Group();scene.add(group)
     const pts:number[]=[]
     // Equal-area spiral sampling keeps the shell dense without pole crowding.
-    const count=compact?1800:6800
+    const count=compact?1200:low?3600:6800
     for(let i=0;i<count;i++){
       const a=i*2.399963229728653,z=1-2*(i+.5)/count,r=Math.sqrt(1-z*z)
       pts.push(r*Math.cos(a),z,r*Math.sin(a))
@@ -65,16 +65,20 @@ export function Core({compact=false}:{compact?:boolean}){
     }
     const dustGeo=new THREE.BufferGeometry();dustGeo.setAttribute('position',new THREE.Float32BufferAttribute(dust,3))
     const particles=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xad85ff,size:.017,transparent:true,opacity:.5}));scene.add(particles)
-    const resize=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
+    const resize=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.render(scene,camera)}
     const ro=new ResizeObserver(resize);ro.observe(el);resize()
     let tx=0,ty=0;const pointer=(e:PointerEvent)=>{const r=el.getBoundingClientRect();tx=(e.clientX-r.left-r.width/2)/r.width;ty=(e.clientY-r.top-r.height/2)/r.height}
     const leave=()=>{tx=0;ty=0};el.addEventListener('pointermove',pointer);el.addEventListener('pointerleave',leave)
-    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;let raf=0,last=0
-    const animate=(t:number)=>{raf=requestAnimationFrame(animate);if(t-last<32)return;last=t
-      if(!reduced){shader.uniforms.uTime.value=t*.001;group.rotation.y=t*.00009;group.rotation.x=Math.sin(t*.00025)*.14;particles.rotation.z=t*.000025;rings.forEach((r,i)=>{r.rotation.z=-.55+i*.8+t*.000025*(i?-1:1)});camera.position.x+=(tx*.45-camera.position.x)*.04;camera.position.y+=(-ty*.45-camera.position.y)*.04;camera.lookAt(0,0,0)}
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;let raf=0,last=0,visible=false,disposed=false
+    const animate=(t:number)=>{raf=0;if(disposed||!visible||document.hidden||reduced)return;raf=requestAnimationFrame(animate);if(t-last<(low?48:32))return;last=t
+      shader.uniforms.uTime.value=t*.001;group.rotation.y=t*.00009;group.rotation.x=Math.sin(t*.00025)*.14;particles.rotation.z=t*.000025;rings.forEach((r,i)=>{r.rotation.z=-.55+i*.8+t*.000025*(i?-1:1)});camera.position.x+=(tx*.45-camera.position.x)*.04;camera.position.y+=(-ty*.45-camera.position.y)*.04;camera.lookAt(0,0,0)
       renderer.render(scene,camera)
-    };raf=requestAnimationFrame(animate)
-    return()=>{cancelAnimationFrame(raf);ro.disconnect();el.removeEventListener('pointermove',pointer);el.removeEventListener('pointerleave',leave);scene.traverse(obj=>{const m=obj as THREE.Mesh;if(m.geometry)m.geometry.dispose();if(m.material){const mats=Array.isArray(m.material)?m.material:[m.material];mats.forEach(x=>x.dispose())}});renderer.dispose();renderer.domElement.remove()}
+    }
+    const schedule=()=>{if(raf){cancelAnimationFrame(raf);raf=0}if(visible&&!document.hidden&&!reduced)raf=requestAnimationFrame(animate)}
+    const io=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;schedule()});io.observe(el)
+    document.addEventListener('visibilitychange',schedule)
+    const lost=(e:Event)=>{e.preventDefault();setFallback(true);visible=false;schedule()};renderer.domElement.addEventListener('webglcontextlost',lost)
+    return()=>{disposed=true;cancelAnimationFrame(raf);io.disconnect();document.removeEventListener('visibilitychange',schedule);renderer.domElement.removeEventListener('webglcontextlost',lost);ro.disconnect();el.removeEventListener('pointermove',pointer);el.removeEventListener('pointerleave',leave);scene.traverse(obj=>{const m=obj as THREE.Mesh;if(m.geometry)m.geometry.dispose();if(m.material){const mats=Array.isArray(m.material)?m.material:[m.material];mats.forEach(x=>x.dispose())}});renderer.dispose();renderer.domElement.remove()}
   },[compact])
   return <div className={'core-shell '+(compact?'compact':'')}><div className="core-grid"/><div ref={host} className="core-canvas" aria-hidden="true"/>{fallback&&<div className="fallback-orb" aria-hidden="true"/>}<div className="core-label"><span className="pulse"/> JARVIS CORE <b>·</b> SANDBOX</div></div>
 }

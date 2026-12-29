@@ -82,7 +82,7 @@ async def hosted_demo_access(request,call_next):
         if origin and urlsplit(origin).netloc.lower()!=request.headers.get("host","").lower():
             return JSONResponse(status_code=403,content={"detail":"Cross-origin write denied."},headers={"Cache-Control":"no-store"})
     result=await call_next(request)
-    result.headers["Cache-Control"]="no-store"
+    result.headers["Cache-Control"]="private, max-age=31536000, immutable" if request.url.path.startswith("/assets/") and result.status_code in (200,304) else "no-store"
     return result
 @app.exception_handler(StorageUnavailable)
 @app.exception_handler(PyMongoError)
@@ -133,8 +133,14 @@ def pause(req:Pause):
 @app.get("/api/dashboard")
 def dashboard():
     def work(t):
-        events=t.events()
-        return {"total":len(events),"threats":sum(e["threat_detected"] for e in events),"violations":sum(e["permission_violation"] for e in events),"blocked":sum(e["outcome"] in ("blocked","denied") for e in events),"pending":sum(e["outcome"]=="pending" for e in events),"executed":sum(e["outcome"] in ("executed","approved") for e in events),"paused":t.paused(),"distribution":{band:sum(e["risk_band"]==band for e in events) for band in ["Low","Medium","High","Critical"]},"activity": [{"timestamp":e["timestamp"],"risk":e["risk_score"],"threat":int(e["threat_detected"])} for e in reversed(events[:30])],"recent":events[:8]}
+        groups,events=t.dashboard_data()
+        count=lambda predicate:sum(g["count"] for g in groups if predicate(g))
+        return {"total":count(lambda g:True),"threats":count(lambda g:g["threat"]),"violations":count(lambda g:g["violation"]),
+                "blocked":count(lambda g:g["outcome"] in ("blocked","denied")),"pending":count(lambda g:g["outcome"]=="pending"),
+                "executed":count(lambda g:g["outcome"] in ("executed","approved")),"paused":t.paused(),
+                "distribution":{band:count(lambda g:g["band"]==band) for band in ["Low","Medium","High","Critical"]},
+                "activity":[{"timestamp":e["timestamp"],"risk":e["risk_score"],"threat":int(e["threat_detected"])} for e in reversed(events)],
+                "recent":events[:8]}
     return storage().read(work)
 @app.get("/api/intelligence")
 def intelligence(): return listing(storage())

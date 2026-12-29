@@ -44,6 +44,16 @@ class MongoAPI(unittest.TestCase):
         self.assertEqual(self.c.post(f"/api/interactions/{e['id']}/review",json={"approve":True}).status_code,200)
         self.assertEqual(self.c.post(f"/api/interactions/{e['id']}/review",json={"approve":True}).status_code,409)
         self.assertEqual(self.store.db.reviews.count_documents({"event_id":e["id"]}),1)
+    def test_dashboard_aggregate_bounded_history(self):
+        for _ in range(32): self.submit()
+        self.submit(instruction="Send a mock email.",profile="analyst")
+        dashboard=self.c.get("/api/dashboard").json()
+        self.assertEqual(dashboard["total"],33)
+        self.assertEqual(dashboard["blocked"],1)
+        self.assertEqual(dashboard["executed"],32)
+        self.assertEqual(sum(dashboard["distribution"].values()),33)
+        self.assertEqual(len(dashboard["activity"]),30)
+        self.assertEqual(len(dashboard["recent"]),8)
     def test_public_feed_api_persists_aggregate_metadata(self):
         self.assertIsNone(self.c.get("/api/intelligence").json()[0]["count"])
         with patch("backend.intelligence.fetch_count",side_effect=[300,15]) as fetch:
@@ -72,5 +82,12 @@ class HostedAuth(unittest.TestCase):
             self.assertEqual(c.get("/api/config").status_code,401)
             self.assertEqual(c.get("/api/health").status_code,200)
             self.assertEqual(c.get("/api/config",auth=("jarvis","wrong")).status_code,401)
-            self.assertEqual(c.get("/api/config",auth=("jarvis","test-only-password-123")).status_code,200)
+            response=c.get("/api/config",auth=("jarvis","test-only-password-123"))
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers["cache-control"],"no-store")
+            dist=main.ROOT/"frontend"/"dist"/"assets"
+            if dist.exists():
+                asset=next(dist.glob("*.js"))
+                self.assertEqual(c.get("/assets/"+asset.name).status_code,401)
+                self.assertEqual(c.get("/assets/"+asset.name,auth=("jarvis","test-only-password-123")).headers["cache-control"],"private, max-age=31536000, immutable")
             self.assertEqual(c.post("/api/pause",json={"paused":True},auth=("jarvis","test-only-password-123"),headers={"Origin":"https://untrusted.example"}).status_code,403)
