@@ -1,30 +1,80 @@
 import {useEffect,useRef,useState} from 'react'
 import * as THREE from 'three'
 
+// Original procedural particle sculpture. No external images or copied assets.
 export function Core({compact=false}:{compact?:boolean}){
   const host=useRef<HTMLDivElement>(null),[fallback,setFallback]=useState(false)
   useEffect(()=>{
     const el=host.current;if(!el)return
     let renderer:THREE.WebGLRenderer
     try{renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'})}catch{setFallback(true);return}
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));el.appendChild(renderer.domElement)
-    const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(37,1,.1,100)
-    camera.position.set(0,0,7.7)
+    const dpr=Math.min(devicePixelRatio,1.5)
+    renderer.setPixelRatio(dpr);renderer.setClearColor(0x000000,0);el.appendChild(renderer.domElement)
+    const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(38,1,.1,100)
+    camera.position.set(0,0,6.3)
     const group=new THREE.Group();scene.add(group)
-    const wire=new THREE.Mesh(new THREE.IcosahedronGeometry(1.2,3),new THREE.MeshBasicMaterial({color:0x00d9ff,wireframe:true,transparent:true,opacity:.23}));group.add(wire)
-    const inner=new THREE.Mesh(new THREE.IcosahedronGeometry(.94,2),new THREE.MeshBasicMaterial({color:0x8b5cf6,wireframe:true,transparent:true,opacity:.3}));group.add(inner)
-    const shell=new THREE.Mesh(new THREE.SphereGeometry(1.16,32,24),new THREE.MeshBasicMaterial({color:0x083850,transparent:true,opacity:.2}));group.add(shell)
-    const radii=[1.50,1.85,2.12]; const rings=radii.map((r,i)=>{
-      const mesh=new THREE.Mesh(new THREE.TorusGeometry(r,.009,8,160),new THREE.MeshBasicMaterial({color:i===1?0x8b5cf6:0x00e5ff,transparent:true,opacity:.8-i*.16}));mesh.rotation.set(.8+i*.48,.4+i*.4,.6+i*.5);group.add(mesh);return mesh
+    const pts:number[]=[]
+    // Equal-area spiral sampling keeps the shell dense without pole crowding.
+    const count=compact?1800:6800
+    for(let i=0;i<count;i++){
+      const a=i*2.399963229728653,z=1-2*(i+.5)/count,r=Math.sqrt(1-z*z)
+      pts.push(r*Math.cos(a),z,r*Math.sin(a))
+    }
+    const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(pts,3))
+    const shader=new THREE.ShaderMaterial({
+      uniforms:{uTime:{value:0},uSize:{value:(compact?4.6:5.7)*dpr}},
+      vertexShader:`
+        uniform float uTime; uniform float uSize;
+        varying vec3 vColor; varying float vAlpha;
+        void main(){
+          vec3 p=position;
+          float wave=sin(p.x*4.5+uTime*.7)*cos(p.y*5.0-uTime*.9);
+          float ripple=sin(p.z*6.5+p.y*4.0+uTime*.8);
+          float radial=1.22+wave*.18+ripple*.075;
+          vec3 deformed=p*radial;
+          deformed.x+=sin(p.y*3.7+uTime*.6)*.11;
+          deformed.y+=cos(p.z*3.2+uTime*.5)*.08;
+          vec4 mv=modelViewMatrix*vec4(deformed,1.0);
+          gl_Position=projectionMatrix*mv;
+          gl_PointSize=uSize*(6.3/-mv.z);
+          float mixY=smoothstep(-0.9,0.9,p.y+wave*.18);
+          vec3 violet=vec3(.29,.29,1.0);
+          vec3 rose=vec3(1.0,.32,.72);
+          vColor=mix(violet,rose,mixY)+vec3(.10,.10,.13)*max(0.0,ripple);
+          vAlpha=mix(.18,1.0,smoothstep(-.4,.8,deformed.z));
+        }
+      `,
+      fragmentShader:`
+        varying vec3 vColor; varying float vAlpha;
+        void main(){
+          float d=length(gl_PointCoord-.5);
+          float a=1.0-smoothstep(.21,.50,d);
+          if(a<.02)discard;
+          gl_FragColor=vec4(vColor,a*vAlpha);
+        }
+      `,
+      transparent:true,depthWrite:false,blending:THREE.AdditiveBlending
     })
-    const pts:number[]=[];const nodes:number[]=[];for(let i=0;i<260;i++){const a=i*2.399963229728653,b=Math.acos(1-2*(i+.5)/260),r=1.22;pts.push(r*Math.sin(b)*Math.cos(a),r*Math.sin(b)*Math.sin(a),r*Math.cos(b));if(i%12===0)nodes.push(...pts.slice(-3))}
-    const particleGeo=new THREE.BufferGeometry();particleGeo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));group.add(new THREE.Points(particleGeo,new THREE.PointsMaterial({color:0x93fbff,size:.027,transparent:true,opacity:.9})))
-    const linePositions:number[]=[];for(let i=0;i<nodes.length-6;i+=3)linePositions.push(...nodes.slice(i,i+3),...nodes.slice(i+3,i+6));const linesGeo=new THREE.BufferGeometry();linesGeo.setAttribute('position',new THREE.Float32BufferAttribute(linePositions,3));group.add(new THREE.LineSegments(linesGeo,new THREE.LineBasicMaterial({color:0x7bbaff,transparent:true,opacity:.4})))
-    const dust:number[]=[];for(let i=0;i<240;i++){const a=i*2.39996,b=(i%67)/67,r=2.5+(i%13)*.045;dust.push(Math.cos(a)*r,Math.sin(a)*r,(b-.5)*3)}const dustGeo=new THREE.BufferGeometry();dustGeo.setAttribute('position',new THREE.Float32BufferAttribute(dust,3));const particles=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0x72c7fd,size:.018,transparent:true,opacity:.55}));scene.add(particles)
-    const resize=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()};const ro=new ResizeObserver(resize);ro.observe(el);resize()
-    let tx=0,ty=0;const pointer=(e:PointerEvent)=>{const r=el.getBoundingClientRect();tx=(e.clientX-r.left-r.width/2)/r.width;ty=(e.clientY-r.top-r.height/2)/r.height};el.addEventListener('pointermove',pointer)
-    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;let raf=0,last=0;const animate=(t:number)=>{raf=requestAnimationFrame(animate);if(t-last<32)return;last=t;if(!reduced){group.rotation.y=t*.00018;wire.rotation.x=t*.00012;inner.rotation.y=-t*.00025;rings.forEach((r,i)=>{r.rotation.z=t*.00018*(i%2?-1:1)+i});particles.rotation.z=t*.00003;camera.position.x+=(tx*.6-camera.position.x)*.04;camera.position.y+=(-ty*.6-camera.position.y)*.04;camera.lookAt(0,0,0)}renderer.render(scene,camera)};raf=requestAnimationFrame(animate)
-    return()=>{cancelAnimationFrame(raf);ro.disconnect();el.removeEventListener('pointermove',pointer);scene.traverse(obj=>{const m=obj as THREE.Mesh;if(m.geometry)m.geometry.dispose();if(m.material){const mats=Array.isArray(m.material)?m.material:[m.material];mats.forEach(x=>x.dispose())}});renderer.dispose();renderer.domElement.remove()}
-  },[])
-  return <div className={'core-shell '+(compact?'compact':'')}><div className="core-grid"/><div ref={host} className="core-canvas"/>{fallback&&<div className="fallback-orb"/>}<div className="scan-line"/><div className="core-label"><span className="pulse"/> JARVIS CORE <b>·</b> SANDBOX</div></div>
+    group.add(new THREE.Points(geometry,shader))
+    const rings=[1.68,1.92].map((radius,i)=>{
+      const mesh=new THREE.Mesh(new THREE.TorusGeometry(radius,.006,5,128),new THREE.MeshBasicMaterial({color:i===0?0xc77cff:0x7776ff,transparent:true,opacity:i===0?.25:.12}))
+      mesh.rotation.set(.85+i*.66,.48,-.55+i*.8);scene.add(mesh);return mesh
+    })
+    const dust:number[]=[];for(let i=0;i<(compact?45:170);i++){
+      const a=i*2.39996,r=2.15+(i%11)*.09;dust.push(Math.cos(a)*r,Math.sin(a)*r,((i%29)/29-.5)*2)
+    }
+    const dustGeo=new THREE.BufferGeometry();dustGeo.setAttribute('position',new THREE.Float32BufferAttribute(dust,3))
+    const particles=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xad85ff,size:.017,transparent:true,opacity:.5}));scene.add(particles)
+    const resize=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
+    const ro=new ResizeObserver(resize);ro.observe(el);resize()
+    let tx=0,ty=0;const pointer=(e:PointerEvent)=>{const r=el.getBoundingClientRect();tx=(e.clientX-r.left-r.width/2)/r.width;ty=(e.clientY-r.top-r.height/2)/r.height}
+    const leave=()=>{tx=0;ty=0};el.addEventListener('pointermove',pointer);el.addEventListener('pointerleave',leave)
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;let raf=0,last=0
+    const animate=(t:number)=>{raf=requestAnimationFrame(animate);if(t-last<32)return;last=t
+      if(!reduced){shader.uniforms.uTime.value=t*.001;group.rotation.y=t*.00009;group.rotation.x=Math.sin(t*.00025)*.14;particles.rotation.z=t*.000025;rings.forEach((r,i)=>{r.rotation.z=-.55+i*.8+t*.000025*(i?-1:1)});camera.position.x+=(tx*.45-camera.position.x)*.04;camera.position.y+=(-ty*.45-camera.position.y)*.04;camera.lookAt(0,0,0)}
+      renderer.render(scene,camera)
+    };raf=requestAnimationFrame(animate)
+    return()=>{cancelAnimationFrame(raf);ro.disconnect();el.removeEventListener('pointermove',pointer);el.removeEventListener('pointerleave',leave);scene.traverse(obj=>{const m=obj as THREE.Mesh;if(m.geometry)m.geometry.dispose();if(m.material){const mats=Array.isArray(m.material)?m.material:[m.material];mats.forEach(x=>x.dispose())}});renderer.dispose();renderer.domElement.remove()}
+  },[compact])
+  return <div className={'core-shell '+(compact?'compact':'')}><div className="core-grid"/><div ref={host} className="core-canvas" aria-hidden="true"/>{fallback&&<div className="fallback-orb" aria-hidden="true"/>}<div className="core-label"><span className="pulse"/> JARVIS CORE <b>·</b> SANDBOX</div></div>
 }
