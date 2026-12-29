@@ -75,7 +75,7 @@ def main():
         expect(assistant.get_by_text("Simulated agent resumed.",exact=False)).to_be_visible()
         assert not page.request.get("http://127.0.0.1:8769/api/dashboard").json()["paused"]
         send("Explain risk score")
-        expect(assistant.get_by_text("Risk is an explainable heuristic score",exact=False)).to_be_visible()
+        expect(assistant.get_by_text("Risk is a heuristic score",exact=False)).to_be_visible()
         page.screenshot(path=os.getenv("JARVIS_TEST_SCREENSHOT","/tmp/jarvis-voice-desktop.png"))
         assert not errors,errors
         m=b.new_page(viewport={"width":390,"height":844},is_mobile=True,device_scale_factor=2,has_touch=True)

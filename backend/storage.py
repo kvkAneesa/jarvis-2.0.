@@ -19,6 +19,12 @@ class StorageUnavailable(Exception):
 
 class SQLiteTransaction:
     def __init__(self,c): self.c=c
+    def devices(self):
+        return [json.loads(r["payload"]) for r in self.c.execute("SELECT payload FROM device_credentials")]
+    def save_device(self,d):
+        self.c.execute("INSERT INTO device_credentials(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",(d["id"],json.dumps(d)))
+    def revoke_device(self,key):
+        self.c.execute("DELETE FROM device_credentials WHERE id=?",(key,))
     def get_intelligence(self,key):
         row=self.c.execute("SELECT payload FROM intelligence WHERE source=?",(key,)).fetchone()
         return json.loads(row["payload"]) if row else None
@@ -69,6 +75,7 @@ class SQLiteStore:
             c.execute("CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), created_at TEXT NOT NULL, decision TEXT NOT NULL)")
             c.execute("CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL)")
             c.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            c.execute("CREATE TABLE IF NOT EXISTS device_credentials (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
             c.execute("CREATE TABLE IF NOT EXISTS intelligence (source TEXT PRIMARY KEY, payload TEXT NOT NULL)")
             c.commit()
             yield c
@@ -87,6 +94,12 @@ class SQLiteStore:
 
 class MongoTransaction:
     def __init__(self,db,session=None): self.db=db;self.session=session
+    def devices(self):
+        return [d["payload"] for d in self.db.device_credentials.find({},session=self.session)]
+    def save_device(self,d):
+        self.db.device_credentials.replace_one({"_id":d["id"]},{"_id":d["id"],"payload":d},upsert=True,session=self.session)
+    def revoke_device(self,key):
+        self.db.device_credentials.delete_one({"_id":key},session=self.session)
     def get_intelligence(self,key):
         row=self.db.intelligence.find_one({"_id":key},session=self.session)
         return row["payload"] if row else None

@@ -10,6 +10,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir vosk==0.3.45 || echo "Optional Vosk installation unavailable"
+COPY scripts/install_voice_model.py /tmp/install_voice_model.py
+RUN python /tmp/install_voice_model.py
 COPY backend ./backend
 COPY --from=frontend /build/dist ./frontend/dist
 RUN useradd --create-home jarvis && mkdir -p data && chown -R jarvis:jarvis /app

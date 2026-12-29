@@ -1,4 +1,4 @@
-import asyncio, base64, binascii, csv, hmac, io, logging, os, uuid, sqlite3
+import asyncio, base64, binascii, csv, hmac, io, logging, os, uuid, sqlite3, json
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 from datetime import datetime, timezone
@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 from dotenv import load_dotenv
 from pymongo.errors import PyMongoError
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
@@ -14,6 +14,7 @@ from .core import TOOLS, PROFILES, assess, execute_simulated
 from .fixtures import CASES, run_suite
 from .storage import get_store, StorageUnavailable
 from .intelligence import listing, refresh
+from . import voice, identity, chatbot
 
 ROOT=Path(__file__).resolve().parents[1]
 load_dotenv(ROOT/".env",override=False)
@@ -44,6 +45,7 @@ async def startup_feeds():
 @asynccontextmanager
 async def lifespan(app):
     task=None
+    logging.getLogger("uvicorn.error").info("Voice transcription configured: %s", voice.configured())
     if os.getenv("JARVIS_PUBLIC_FEEDS_AUTOSYNC", "false").lower() in {"true","yes","1"}:
         task=asyncio.create_task(startup_feeds())
     try: yield
@@ -142,6 +144,80 @@ def dashboard():
                 "activity":[{"timestamp":e["timestamp"],"risk":e["risk_score"],"threat":int(e["threat_detected"])} for e in reversed(events)],
                 "recent":events[:8]}
     return storage().read(work)
+class VoiceCommand(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    transcript:str=Field(min_length=1,max_length=2200)
+    source:Literal["microphone","typed"]="typed"
+    allow_ai:bool=False
+
+class DeviceResponse(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    challenge_id:str=Field(min_length=10,max_length=80)
+    credential:dict
+class DeviceRevoke(BaseModel):
+    id:str=Field(min_length=1,max_length=2048)
+
+@app.get("/api/identity/devices")
+def identity_devices():
+    return [{"id":d["id"],"created_at":d["created_at"],"last_verified":d.get("last_verified")} for d in identity.list_devices(storage())]
+
+@app.post("/api/identity/{kind}/options")
+def identity_options(kind:Literal["register","verify"],request:Request):
+    return identity.begin(storage(),request,kind)
+
+@app.post("/api/identity/{kind}/finish")
+def identity_finish(kind:Literal["register","verify"],req:DeviceResponse,request:Request):
+    if len(json.dumps(req.credential))>20000:raise HTTPException(413,"Credential response too large.")
+    return identity.finish(storage(),request,kind,req.challenge_id,req.credential)
+
+@app.post("/api/identity/revoke")
+def identity_revoke(req:DeviceRevoke):
+    storage().write(lambda t:t.revoke_device(req.id))
+    return {"revoked":True}
+
+@app.get("/api/assistant/capabilities")
+def voice_capabilities():
+    return {"command_backend":True,"server_transcription_configured":voice.configured(),"max_record_seconds":voice.MAX_SECONDS,"voice_audio_retained":False,"chat_api_configured":chatbot.configured()}
+
+@app.post("/api/assistant/transcribe")
+async def voice_transcription(request:Request):
+    if request.headers.get("content-type","").split(";")[0].strip().lower() not in ("audio/wav","audio/x-wav"):
+        raise HTTPException(415,"Expected WAV audio.")
+    data=bytearray()
+    async for chunk in request.stream():
+        if len(data)+len(chunk)>voice.MAX_WAV_BYTES:raise HTTPException(413,"Record up to ten seconds.")
+        data.extend(chunk)
+    try: pcm=voice.validate_wav(data)
+    except ValueError as e:raise HTTPException(422,str(e)) from None
+    try: transcript=await asyncio.to_thread(voice.transcribe,pcm)
+    except voice.VoiceUnavailable:raise HTTPException(503,"Server speech recognition unavailable; use browser speech or type.") from None
+    except voice.VoiceBusy:raise HTTPException(429,"Speech processor busy; try again.") from None
+    return {"transcript":transcript,"source":"microphone","engine":"vosk"}
+
+@app.post("/api/assistant/command")
+def voice_command(req:VoiceCommand):
+    if not req.transcript.strip():raise HTTPException(422,"No speech or text detected.")
+    command=voice.route_command(req.transcript)
+    kind=command["kind"]
+    if kind=="help":
+        if req.transcript.strip().lower().rstrip("?.!") in {"help","what can you do","jarvis help"}:return {"command":command,"reply":voice.HELP,"mode":"command"}
+        reply,mode=chatbot.answer(req.transcript,req.allow_ai)
+        return {"command":command,"reply":reply,"mode":mode}
+    if kind=="explain":
+        if req.allow_ai and chatbot.configured():
+            reply,mode=chatbot.answer(req.transcript,True)
+            if mode=="ai":return {"command":command,"reply":reply,"mode":mode}
+        return {"command":command,"reply":voice.EXPLANATIONS[command["topic"]],"mode":"local"}
+    if kind in ("status","latest"):
+        data=dashboard()
+        if kind=="status":
+            reply=f"Security briefing. Agent {'paused' if data['paused'] else 'active'}. {data['total']} recorded interactions, {data['threats']} threat signals, {data['blocked']} blocked or denied actions, and {data['pending']} pending approvals. These are sandbox counts."
+        else:
+            e=data["recent"][0] if data["recent"] else None
+            reply=f"Latest assessment: {e['decision']}. Risk score {e['risk_score']} out of 100, {e['risk_band']} risk. Outcome: {e['outcome'].replace('_',' ')}." if e else "No assessments recorded yet. Open Agent Lab to submit a fictional task."
+        return {"command":command,"reply":reply}
+    return {"command":command,"reply":None}
+
 @app.get("/api/intelligence")
 def intelligence(): return listing(storage())
 @app.post("/api/intelligence/refresh")
