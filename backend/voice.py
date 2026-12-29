@@ -37,6 +37,7 @@ def route_command(raw):
     value=re.sub(r"[?.!]+$","",text.lower()).strip()
     nav=re.sub(r"^(?:please\s+)?(?:open|show me|show|go to|take me to|navigate to|switch to)\s+(?:the\s+)?","",value)
     if nav in PAGES:return {"kind":"navigate","page":PAGES[nav]}
+    if re.fullmatch(r"(?:check|scan|sync|show)(?: my| the)? (?:phone|device|device security|phone security)",value):return {"kind":"navigate","page":"deviceshield"}
     if re.fullmatch(r"(?:please )?(?:submit|run|start) (?:the |current )?assessment",value):return {"kind":"submit"}
     search=re.match(r"^search (?:the )?(?:audit|sentinel|interactions)(?: history| log)? (?:for )?(.+)$",text,re.I)
     if search:return {"kind":"audit","query":search[1].strip()[:200]}

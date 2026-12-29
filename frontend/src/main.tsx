@@ -15,7 +15,7 @@ type Report={id:string;created_at:string;scope:string;metrics:Record<string,numb
 type Dash={shield_locked?:boolean;device_count?:number;total:number;threats:number;violations:number;blocked:number;pending:number;executed:number;paused:boolean;distribution:Record<string,number>;activity:{timestamp:string;risk:number;threat:number}[];recent:Event[]}
 type Page='landing'|'dashboard'|'agent'|'sentinel'|'threat'|'reports'|'approvals'|'policy'|'feeds'|'bioshield'|'deviceshield'|'otpshield'
 const nav=[{id:'dashboard',name:'Command Center',icon:Gauge},{id:'agent',name:'Agent Lab',icon:Bot},{id:'sentinel',name:'Sentinel',icon:Activity},{id:'threat',name:'Threat Lab',icon:FlaskConical},{id:'approvals',name:'Human Approvals',icon:CheckCircle2},{id:'policy',name:'Permissions',icon:LockKeyhole},{id:'reports',name:'Intelligence Reports',icon:ClipboardList},{id:'feeds',name:'Public Security Feeds',icon:Globe},{id:'bioshield',name:'BioShield',icon:Fingerprint},{id:'deviceshield',name:'Device Shield',icon:Smartphone},{id:'otpshield',name:'OTP Shield',icon:KeyRound}] as const
-async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{const timeout=AbortSignal.timeout(25000);const requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;const r=await fetch('/api'+path,{signal:requestSignal,...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});if(!r.ok){let data;try{data=await r.json()}catch{}throw new Error(typeof data?.detail==='string'?data.detail:'Request failed ('+r.status+')')}return r.json()}
+async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{const timeout=AbortSignal.timeout(65000);const requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;const r=await fetch('/api'+path,{signal:requestSignal,...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});if(!r.ok){let data;try{data=await r.json()}catch{}throw new Error(typeof data?.detail==='string'?data.detail:'Request failed ('+r.status+')')}return r.json()}
 const color=(value:string)=>value==='ALLOW'||value==='approved'||value==='executed'?'good':value==='BLOCK'||value==='blocked'||value==='denied'?'bad':'warn'
 const fmt=(date:string)=>new Date(date).toLocaleString()
 function Badge({value}:{value:string}){return <span className={'badge '+color(value)}>{value.replaceAll('_',' ')}</span>}
@@ -33,33 +33,36 @@ function PublicFeeds(){
 function App(){
  const [page,setPage]=useState<Page>(window.location.hash==='#deviceshield'?'deviceshield':'landing'),[config,setConfig]=useState<Config|null>(null),[dash,setDash]=useState<Dash|null>(null),[events,setEvents]=useState<Event[]>([]),[fixtures,setFixtures]=useState<Test[]>([]),[reports,setReports]=useState<Report[]>([]),[detail,setDetail]=useState<Event|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[menu,setMenu]=useState(false),[filter,setFilter]=useState('ALL'),[reportId,setReportId]=useState(''),[profile,setProfile]=useState('analyst'),[permissions,setPermissions]=useState<string[]>([]),[instruction,setInstruction]=useState('Summarise the project report.'),[action,setAction]=useState('auto'),[source,setSource]=useState('operator'),[result,setResult]=useState<Event|null>(null)
  const [connected,setConnected]=useState(false),[sync,setSync]=useState<number|null>(null),[latency,setLatency]=useState<number|null>(null),[refreshing,setRefreshing]=useState(false),[query,setQuery]=useState(''),[palette,setPalette]=useState(false),[commandQuery,setCommandQuery]=useState('')
- const latest=useRef(0),currentRequest=useRef<AbortController|null>(null),cachedConfig=useRef(false)
+ const latest=useRef(0),currentRequest=useRef<AbortController|null>(null),cachedConfig=useRef(false),initialPage=useRef<Page|null>(null),inFlight=useRef(false)
  const refresh=useCallback(async(force=false)=>{
-  if(page==='landing')return
+  if(page==='landing'||(inFlight.current&&!force))return
+  inFlight.current=true
   const sequence=++latest.current;currentRequest.current?.abort();const controller=new AbortController();currentRequest.current=controller
   const signal=controller.signal;const started=performance.now();setRefreshing(true)
   try{
-   const needsConfig=force||!cachedConfig.current
-   const [d,c,e,r,f]=await Promise.all([
-    api<Dash>('/dashboard',undefined,signal),
+   const needsConfig=!cachedConfig.current
+   const loadDetails=force||initialPage.current!==page
+   const [d,c,e,r,f]=await Promise.allSettled([
+    page==='dashboard'?api<Dash>('/dashboard',undefined,signal):api<Pick<Dash,'paused'|'shield_locked'|'device_count'|'pending'>>('/status',undefined,signal),
     needsConfig?api<Config>('/config',undefined,signal):Promise.resolve(null),
     page==='sentinel'||page==='approvals'?api<Event[]>('/interactions',undefined,signal):Promise.resolve(null),
-    page==='reports'||page==='threat'?api<Report[]>('/reports',undefined,signal):Promise.resolve(null),
-    page==='reports'||page==='threat'?api<Test[]>('/scenarios',undefined,signal):Promise.resolve(null)
+    (page==='reports'||page==='threat')&&loadDetails?api<Report[]>('/reports',undefined,signal):Promise.resolve(null),
+    (page==='reports'||page==='threat')&&loadDetails?api<Test[]>('/scenarios',undefined,signal):Promise.resolve(null)
    ])
    if(sequence!==latest.current)return
-   setDash(d);if(c){setConfig(c);cachedConfig.current=true}if(e)setEvents(e);if(r)setReports(r);if(f)setFixtures(f)
-   setConnected(true);setSync(Date.now());setLatency(Math.round(performance.now()-started))
+   if(d.status==='fulfilled'){const value=d.value;setDash(prev=>({...({total:0,threats:0,violations:0,blocked:0,pending:0,executed:0,paused:false,distribution:{},activity:[],recent:[]} as Dash),...prev,...value}));setConnected(true);setSync(Date.now());setLatency(Math.round(performance.now()-started))}else{setConnected(false);throw d.reason}
+   if(c.status==='fulfilled'&&c.value){setConfig(c.value);cachedConfig.current=true}if(e.status==='fulfilled'&&e.value)setEvents(e.value);if(r.status==='fulfilled'&&r.value)setReports(r.value);if(f.status==='fulfilled'&&f.value)setFixtures(f.value)
+   if([c,e,r,f].some(x=>x.status==='rejected'))setMessage('Some workspace data is unavailable. Use Sync now to retry.');else initialPage.current=page
   }catch(e){if(!signal.aborted&&sequence===latest.current){setConnected(false);setMessage((e as Error).message)}}
-  finally{if(sequence===latest.current)setRefreshing(false)}
+  finally{if(sequence===latest.current){setRefreshing(false);inFlight.current=false}}
  },[page])
  useEffect(()=>{
   if(page==='landing')return
   let stopped=false,timer:number|undefined
-  const run=async()=>{if(!document.hidden)await refresh();if(!stopped)timer=window.setTimeout(run,15000)}
+  const run=async()=>{if(!document.hidden)await refresh();if(!stopped)timer=window.setTimeout(run,page==='dashboard'?20000:30000)}
   const visible=()=>{if(!document.hidden){window.clearTimeout(timer);void run()}}
   void run();document.addEventListener('visibilitychange',visible)
-  return()=>{stopped=true;window.clearTimeout(timer);currentRequest.current?.abort();latest.current++;document.removeEventListener('visibilitychange',visible)}
+  return()=>{stopped=true;window.clearTimeout(timer);currentRequest.current?.abort();latest.current++;inFlight.current=false;document.removeEventListener('visibilitychange',visible)}
  },[page,refresh])
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPage(p=>p==='landing'?'dashboard':p);setPalette(x=>!x)}if(e.key==='Escape'){setPalette(false);setDetail(null);setMenu(false)}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[])
  useEffect(()=>{if(config&&permissions.length===0&&profile==='analyst')setPermissions(config.profiles.analyst.permissions)},[config?.profiles.analyst.name])

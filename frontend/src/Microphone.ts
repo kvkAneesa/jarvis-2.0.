@@ -1,32 +1,46 @@
-// Record bounded mono audio for the authenticated JARVIS backend; no files saved.
+// Capture user-consented audio. Worklet preferred, legacy processor fallback.
 export type Capture={finish:(submit:boolean)=>void}
-export async function captureMicrophone(onDone:(wav:Blob|null)=>void,onError:(message:string)=>void,isCancelled:()=>boolean,onLevel:(level:number)=>void=()=>{}):Promise<Capture>{
+export async function captureMicrophone(onDone:(wav:Blob|null)=>void,onError:(message:string)=>void,isCancelled:()=>boolean,onLevel:(level:number)=>void=()=>{},onReady:()=>void=()=>{}):Promise<Capture>{
  const Audio=window.AudioContext||(window as Window&{webkitAudioContext?:typeof AudioContext}).webkitAudioContext
  if(!Audio||!navigator.mediaDevices?.getUserMedia)throw new Error('Microphone capture requires a supported browser and HTTPS.')
  const context=new Audio()
- try{await context.resume()}catch{await context.close();throw new Error('Audio input could not start.')}
+ // Start resume in the user gesture without waiting on it before the permission prompt.
+ const resume=context.resume().catch(()=>{})
  let stream:MediaStream
- try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){await context.close();throw e}
- if(isCancelled()){stream.getTracks().forEach(t=>t.stop());await context.close();return {finish:()=>{}}}
- const source=context.createMediaStreamSource(stream)
- // ScriptProcessor is used for compatibility with Safari and Chromium without additional worker assets.
- const node=context.createScriptProcessor(2048,1,1),mute=context.createGain();mute.gain.value=0
- const parts:Float32Array[]=[];let size=0,done=false,timer=0,lastLevel=0
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){void context.close();throw e}
+ if(isCancelled()){stream.getTracks().forEach(t=>t.stop());void context.close();return {finish:()=>{}}}
+ try{await Promise.race([resume.then(()=>context.resume()),new Promise((_,reject)=>window.setTimeout(()=>reject(new Error('Audio input could not start.')),5000))])}catch(e){stream.getTracks().forEach(t=>t.stop());void context.close();throw e}
+ if(isCancelled()){stream.getTracks().forEach(t=>t.stop());void context.close();return {finish:()=>{}}}
+ const source=context.createMediaStreamSource(stream),mute=context.createGain();mute.gain.value=0
+ const rate=context.sampleRate,parts:Float32Array[]=[];let size=0,done=false,timer=0,lastLevel=0,heard=false,lastSpeech=0
+ let node:AudioWorkletNode|ScriptProcessorNode
  const finish=(submit:boolean)=>{
-  if(done)return;done=true;onLevel(0);clearTimeout(timer);node.onaudioprocess=null;source.disconnect();node.disconnect();mute.disconnect();stream.getTracks().forEach(t=>t.stop());void context.close()
-  if(!submit||size===0){onDone(null);return}
-  try{onDone(wav(parts,size,context.sampleRate))}catch{onError('Could not prepare recorded audio.')}
+  if(done)return;done=true;onLevel(0);clearTimeout(timer)
+  if("onaudioprocess" in node)node.onaudioprocess=null;else node.port.onmessage=null
+  source.disconnect();node.disconnect();mute.disconnect();stream.getTracks().forEach(t=>t.stop());void context.close()
+  if(!submit){onDone(null);return}
+  if(!heard||size<rate*.15){onError('No clear microphone signal detected. Check the selected input and try again.');onDone(null);return}
+  try{onDone(wav(parts,size,rate))}catch{onError('Could not prepare recorded audio.');onDone(null)}
  }
- node.onaudioprocess=e=>{
-  const samples=e.inputBuffer.getChannelData(0)
-  if(performance.now()-lastLevel>100){let sum=0;for(let i=0;i<samples.length;i+=4)sum+=samples[i]*samples[i];onLevel(Math.min(1,Math.sqrt(sum/(samples.length/4))*5));lastLevel=performance.now()}
-  const remaining=Math.floor(context.sampleRate*8)-size
+ const samplesReceived=(samples:Float32Array)=>{
+  if(done)return
+  const remaining=Math.floor(rate*8)-size
   if(remaining<=0){finish(true);return}
   const part=samples.slice(0,remaining);parts.push(part);size+=part.length
-  if(size>=context.sampleRate*8)finish(true)
+  let sum=0;for(let i=0;i<part.length;i+=4)sum+=part[i]*part[i]
+  const rms=Math.sqrt(sum/Math.ceil(part.length/4)),elapsed=size/rate
+  if(rms>.003){heard=true;lastSpeech=elapsed}
+  if(performance.now()-lastLevel>100){onLevel(Math.min(1,rms*7));lastLevel=performance.now()}
+  if(size>=rate*8||(heard&&elapsed>1.6&&elapsed-lastSpeech>1.15))finish(true)
  }
+ try{
+  if(!context.audioWorklet||typeof AudioWorkletNode==='undefined')throw Error('No audio worklet')
+  await context.audioWorklet.addModule('/jarvis-mic-worklet.js')
+  node=new AudioWorkletNode(context,'jarvis-mic');node.port.onmessage=e=>samplesReceived(e.data as Float32Array)
+ }catch{const fallback=context.createScriptProcessor(2048,1,1);fallback.onaudioprocess=e=>samplesReceived(e.inputBuffer.getChannelData(0));node=fallback}
+ if(isCancelled()){finish(false);return {finish}}
  source.connect(node);node.connect(mute);mute.connect(context.destination)
- timer=window.setTimeout(()=>finish(true),8000)
+ timer=window.setTimeout(()=>finish(true),8500);onReady()
  return {finish}
 }
 function wav(parts:Float32Array[],size:number,rate:number):Blob{

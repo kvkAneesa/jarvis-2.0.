@@ -40,6 +40,8 @@ class SQLiteTransaction:
         return bool(row and row["value"]=="1")
     def set_paused(self,paused):
         self.c.execute("INSERT INTO settings VALUES ('paused',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",("1" if paused else "0",))
+    def pending_count(self):
+        return self.c.execute("SELECT COUNT(*) FROM events WHERE json_extract(payload,'$.outcome')='pending'").fetchone()[0]
     def events(self):
         return [json.loads(r["payload"]) for r in self.c.execute("SELECT payload FROM events ORDER BY created_at DESC")]
     def dashboard_data(self):
@@ -123,6 +125,7 @@ class MongoTransaction:
     @staticmethod
     def public(doc):
         return {k:v for k,v in doc.items() if k!="_id"} if doc is not None else None
+    def pending_count(self):return self.db.events.count_documents({"outcome":"pending"},session=self.session)
     def events(self):
         return [self.public(d) for d in self.db.events.find({},session=self.session).sort("timestamp",-1)]
     def dashboard_data(self):
@@ -154,6 +157,7 @@ class MongoStore:
         self.db.settings.update_one({"_id":"control"},{"$setOnInsert":{"paused":False,"revision":0}},upsert=True)
         self.db.intelligence.create_index([("payload.last_attempt",-1)])
         self.db.events.create_index([("timestamp",-1)])
+        self.db.events.create_index([("outcome",1)])
         self.db.reports.create_index([("created_at",-1)])
         self.db.reviews.create_index([("event_id",1)],unique=True)
     def ping(self):self.client.admin.command("ping")

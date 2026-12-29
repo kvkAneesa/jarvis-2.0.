@@ -144,14 +144,21 @@ def pause(req:Pause):
         t.set_paused(req.paused)
         return {"paused":req.paused}
     return storage().write(work)
+@app.get("/api/status")
+def runtime_status():
+    def work(t):
+        shield=shields.state(t)
+        return {"paused":t.paused(),"shield_locked":shield["locked"],"device_count":len(shield["devices"]),"pending":t.pending_count()}
+    return storage().read(work)
 @app.get("/api/dashboard")
 def dashboard():
     def work(t):
         groups,events=t.dashboard_data()
+        shield=shields.state(t)
         count=lambda predicate:sum(g["count"] for g in groups if predicate(g))
         return {"total":count(lambda g:True),"threats":count(lambda g:g["threat"]),"violations":count(lambda g:g["violation"]),
                 "blocked":count(lambda g:g["outcome"] in ("blocked","denied")),"pending":count(lambda g:g["outcome"]=="pending"),
-                "executed":count(lambda g:g["outcome"] in ("executed","approved")),"paused":t.paused(),"shield_locked":shields.state(t)["locked"],"device_count":len(shields.state(t)["devices"]),
+                "executed":count(lambda g:g["outcome"] in ("executed","approved")),"paused":t.paused(),"shield_locked":shield["locked"],"device_count":len(shield["devices"]),
                 "distribution":{band:count(lambda g:g["band"]==band) for band in ["Low","Medium","High","Critical"]},
                 "activity":[{"timestamp":e["timestamp"],"risk":e["risk_score"],"threat":int(e["threat_detected"])} for e in reversed(events)],
                 "recent":events[:8]}
@@ -170,13 +177,21 @@ class DeviceRevoke(BaseModel):
     id:str=Field(min_length=1,max_length=2048)
 
 @app.get("/api/shields")
-def shield_status():return storage().read(shields.state)
+def shield_status():return storage().read(shields.public_state)
 @app.post("/api/shields/devices",status_code=201)
 def shield_enroll(req:shields.Posture):return storage().write(lambda t:shields.register(t,req))
+@app.post("/api/shields/devices/{device_id}/connect")
+def shield_connect(device_id:str,req:shields.Posture):return storage().write(lambda t:shields.connect(t,device_id,req))
+@app.post("/api/shields/devices/{device_id}/recheck")
+def shield_recheck(device_id:str,req:shields.Recheck):return storage().write(lambda t:shields.recheck(t,device_id,req))
+@app.post("/api/shields/devices/{device_id}/sync")
+def shield_sync(device_id:str,req:shields.SyncPosture):return storage().write(lambda t:shields.heartbeat(t,device_id,req))
 @app.delete("/api/shields/devices/{device_id}")
 def shield_remove(device_id:str):return storage().write(lambda t:shields.remove(t,device_id))
 @app.post("/api/shields/otp")
 def shield_otp(req:shields.OTPScenario):return storage().write(lambda t:shields.otp(t,req))
+@app.post("/api/shields/contain")
+def shield_contain(req:shields.Recovery):return storage().write(shields.manual_containment)
 @app.post("/api/shields/recover")
 def shield_recover(req:shields.Recovery):return storage().write(shields.recover)
 
