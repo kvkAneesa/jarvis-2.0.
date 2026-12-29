@@ -1,0 +1,8 @@
+Landing and dashboard loaded.
+Allowed interaction passed.
+Review request passed.
+Approval passed.
+Final report: 18/18, permission and risk breakdown visible.
+CSV downloaded: jarvis-assessment.csv
+PDF downloaded: jarvis-assessment.pdf
+Mobile layout width check passed. Page errors: []
