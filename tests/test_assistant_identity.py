@@ -34,3 +34,12 @@ class AssistantIdentity(unittest.TestCase):
         self.assertEqual(self.client.post("/api/identity/register/finish",json=payload).status_code,400)
         self.assertIn("already used",self.client.post("/api/identity/register/finish",json=payload).json()["detail"])
         self.assertEqual(self.client.get("/api/identity/devices").json(),[])
+
+    def test_metadata_check_no_inference(self):
+        with patch.dict(os.environ,{"OPENAI_API_KEY":"synthetic-test-key"}),patch.object(chatbot.httpx,"get") as get,patch.object(chatbot.httpx,"post") as post:
+            get.return_value.status_code=200
+            self.assertEqual(chatbot.verify_connection(),"model_access_verified")
+            self.assertIn("/v1/models/",get.call_args.args[0]);post.assert_not_called()
+            get.return_value.status_code=401
+            self.assertEqual(chatbot.verify_connection(),"authentication_rejected")
+        self.assertEqual(chatbot.verify_connection(),"not_configured")

@@ -42,6 +42,8 @@ def main():
         page.goto(URL+"#deviceshield")
         expect(page.get_by_role("heading",name="Device Shield",exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+2")
+        page.locator(".shield-hero").evaluate("(el) => el.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.finish())")
+        page.locator(".content .enter").evaluate("(el) => el.getAnimations().forEach(a=>a.finish())")
         page.screenshot(path="/tmp/jarvis-device-mobile.png")
         assert not errors,errors
         print("PASS: all 12 workspace/landing pages, new device record, OTP lock/recovery, assistant, mobile width; no page errors.")

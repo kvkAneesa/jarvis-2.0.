@@ -45,11 +45,19 @@ async def startup_feeds():
 @asynccontextmanager
 async def lifespan(app):
     task=None
+    async def check_chat():
+        status=await asyncio.to_thread(chatbot.verify_connection)
+        logging.getLogger("uvicorn.error").info("OpenAI model metadata check: %s",status)
+    chat_task=asyncio.create_task(check_chat())
     logging.getLogger("uvicorn.error").info("Voice transcription configured: %s", voice.configured())
     if os.getenv("JARVIS_PUBLIC_FEEDS_AUTOSYNC", "false").lower() in {"true","yes","1"}:
         task=asyncio.create_task(startup_feeds())
     try: yield
     finally:
+        if not chat_task.done():
+            chat_task.cancel()
+            try:await chat_task
+            except asyncio.CancelledError:pass
         if task and not task.done():
             task.cancel()
             try: await task
@@ -192,7 +200,7 @@ def identity_revoke(req:DeviceRevoke):
 
 @app.get("/api/assistant/capabilities")
 def voice_capabilities():
-    return {"command_backend":True,"server_transcription_configured":voice.configured(),"max_record_seconds":voice.MAX_SECONDS,"voice_audio_retained":False,"chat_api_configured":chatbot.configured()}
+    return {"command_backend":True,"server_transcription_configured":voice.configured(),"max_record_seconds":voice.MAX_SECONDS,"voice_audio_retained":False,"chat_api_configured":chatbot.configured(),"chat_api_status":chatbot.connection_status()}
 
 @app.post("/api/assistant/transcribe")
 async def voice_transcription(request:Request):

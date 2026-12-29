@@ -132,3 +132,7 @@ small,.muted,.fine{color:color-mix(in srgb,var(--secondary-text) 78%,var(--pearl
 .shield-records{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:20px 0}.shield-records ul{padding-left:18px;margin:12px 0;color:var(--hologram)}.shield-history{margin-top:20px}.shield-result{padding:12px;border:1px solid currentColor;border-radius:10px;margin-top:14px}
 @keyframes shield-spin{to{transform:rotate(360deg)}}@media(max-width:700px){.shield-feature-row{grid-template-columns:1fr}.shield-hero{padding:20px;gap:15px;flex-direction:column;align-items:flex-start}.shield-emblem{width:100px;min-width:100px;height:100px}}
 @media(prefers-reduced-motion:reduce){.shield-emblem>div{animation:none}}
+
+/* Keep secondary copy legible on the deeper emerald glass surfaces. */
+.nav-btn:not(.active),.bio-panel p,.page-head p,.dashboard-hero p,.stat>div{color:color-mix(in srgb,var(--secondary-text) 80%,var(--pearl))}
+.lock-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);box-shadow:0 0 8px #fb718570}

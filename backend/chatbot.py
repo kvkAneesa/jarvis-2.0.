@@ -1,5 +1,6 @@
 """Optional server-side AI answers; no model output is treated as a command."""
 import os,re
+from urllib.parse import quote
 import httpx
 
 FALLBACK="I am not trained to answer such questions."
@@ -15,7 +16,21 @@ KB=[
 (r"risk|policy|permission|human approval|threat lab|assessment", "JARVIS evaluates instructions and proposed actions with configurable heuristics and server-side permission rules. High-risk or conflicting requests may be blocked or held for human review. Scores are not statistical probabilities."),
 ]
 DOMAIN=re.compile(r"security|cyber|agent|jarvis|prompt|permission|policy|passkey|biometric|phishing|encrypt|audit|risk|threat|malware|privacy|authentication|defen[cs]e|zero trust|ps06|firewall|vulnerability",re.I)
+_connection_status="not_checked"
 def configured():return bool(os.getenv("OPENAI_API_KEY","").strip())
+def connection_status():return _connection_status if configured() else "not_configured"
+def verify_connection():
+    """Metadata-only check: no prompt, no inference, never logs credentials."""
+    global _connection_status
+    if not configured():
+        _connection_status="not_configured";return _connection_status
+    model=os.getenv("JARVIS_CHAT_MODEL","gpt-4o-mini")
+    try:
+        r=httpx.get("https://api.openai.com/v1/models/"+quote(model,safe=""),headers={"Authorization":"Bearer "+os.environ["OPENAI_API_KEY"].strip()},timeout=8)
+        _connection_status={200:"model_access_verified",401:"authentication_rejected",403:"permission_denied",404:"model_unavailable",429:"rate_limited"}.get(r.status_code,"provider_unavailable")
+    except (httpx.HTTPError,ValueError):
+        _connection_status="provider_unavailable"
+    return _connection_status
 def answer(question,allow_ai=False):
     local=next((reply for pattern,reply in KB if re.search(pattern,question,re.I)),None)
     if not DOMAIN.search(question) and not local:return FALLBACK,"out_of_scope"
