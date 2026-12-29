@@ -1,1 +1,1 @@
-module.exports={content:["./index.html","./src/**/*.{ts,tsx}"],theme:{extend:{colors:{void:"#05070D",cyan:"#00E5FF",violet:"#8B5CF6"}}},plugins:[]}
+module.exports={content:["./index.html","./src/**/*.{ts,tsx}"],theme:{extend:{colors:{void:"#010302",cyan:"#2CD2AE",violet:"#A1DCD3",emerald:"#0CA071",pearl:"#F2FAF4",surface:"#084A35",muted:"#80837F"}}},plugins:[]}

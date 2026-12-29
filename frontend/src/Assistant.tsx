@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {captureMicrophone,type Capture} from './Microphone'
 import {AudioLines,Bot,Mic,MicOff,Send,Volume2,VolumeX,X,ChevronUp,ShieldCheck,Square} from 'lucide-react'
 
-export type VoicePage='landing'|'dashboard'|'agent'|'sentinel'|'threat'|'reports'|'approvals'|'policy'|'feeds'|'bioshield'
+export type VoicePage='landing'|'dashboard'|'agent'|'sentinel'|'threat'|'reports'|'approvals'|'policy'|'feeds'|'bioshield'|'deviceshield'|'otpshield'
 export type Submission={instruction:string;profile:string;permissions:string[];source:string;proposed_action:string|null}
 export type Control={kind:'submit';snapshot?:Submission}|{kind:'audit';query:string;decision?:string}|{kind:'navigate';page:VoicePage}|{kind:'status'}|{kind:'latest'}|{kind:'draft';text:string}|{kind:'report'}|{kind:'pause';paused:boolean}|{kind:'refresh'}|{kind:'explain';topic:string}|{kind:'help'}
 export type Reply={text:string;confirmation?:{label:string;action:Control}}

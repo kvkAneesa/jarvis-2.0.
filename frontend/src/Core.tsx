@@ -38,9 +38,9 @@ export function Core({compact=false}:{compact?:boolean}){
           gl_Position=projectionMatrix*mv;
           gl_PointSize=uSize*(6.3/-mv.z);
           float mixY=smoothstep(-0.9,0.9,p.y+wave*.18);
-          vec3 violet=vec3(.29,.29,1.0);
-          vec3 rose=vec3(1.0,.32,.72);
-          vColor=mix(violet,rose,mixY)+vec3(.10,.10,.13)*max(0.0,ripple);
+          vec3 emerald=vec3(.047,.627,.443);
+          vec3 mint=vec3(.631,.863,.827);
+          vColor=mix(emerald,mint,mixY)+vec3(.075,.10,.085)*max(0.0,ripple);
           vAlpha=mix(.18,1.0,smoothstep(-.4,.8,deformed.z));
         }
       `,
@@ -57,14 +57,14 @@ export function Core({compact=false}:{compact?:boolean}){
     })
     group.add(new THREE.Points(geometry,shader))
     const rings=[1.68,1.92].map((radius,i)=>{
-      const mesh=new THREE.Mesh(new THREE.TorusGeometry(radius,.006,5,128),new THREE.MeshBasicMaterial({color:i===0?0xc77cff:0x7776ff,transparent:true,opacity:i===0?.25:.12}))
+      const mesh=new THREE.Mesh(new THREE.TorusGeometry(radius,.006,5,128),new THREE.MeshBasicMaterial({color:i===0?0xA1DCD3:0x2CD2AE,transparent:true,opacity:i===0?.25:.12}))
       mesh.rotation.set(.85+i*.66,.48,-.55+i*.8);scene.add(mesh);return mesh
     })
     const dust:number[]=[];for(let i=0;i<(compact?45:170);i++){
       const a=i*2.39996,r=2.15+(i%11)*.09;dust.push(Math.cos(a)*r,Math.sin(a)*r,((i%29)/29-.5)*2)
     }
     const dustGeo=new THREE.BufferGeometry();dustGeo.setAttribute('position',new THREE.Float32BufferAttribute(dust,3))
-    const particles=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xad85ff,size:.017,transparent:true,opacity:.5}));scene.add(particles)
+    const particles=new THREE.Points(dustGeo,new THREE.PointsMaterial({color:0xA1DCD3,size:.017,transparent:true,opacity:.5}));scene.add(particles)
     const resize=()=>{const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.render(scene,camera)}
     const ro=new ResizeObserver(resize);ro.observe(el);resize()
     let tx=0,ty=0;const pointer=(e:PointerEvent)=>{const r=el.getBoundingClientRect();tx=(e.clientX-r.left-r.width/2)/r.width;ty=(e.clientY-r.top-r.height/2)/r.height}

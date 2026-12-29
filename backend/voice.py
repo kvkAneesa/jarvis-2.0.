@@ -20,7 +20,7 @@ PAGES={
     "agent lab":"agent","agent simulator":"agent","sentinel":"sentinel","audit history":"sentinel","audit log":"sentinel",
     "threat lab":"threat","scenario tests":"threat","reports":"reports","intelligence reports":"reports",
     "approvals":"approvals","human approvals":"approvals","approval center":"approvals",
-    "permissions":"policy","permission governance":"policy","public security feeds":"feeds","security feeds":"feeds","feeds":"feeds","bioshield":"bioshield","bio shield":"bioshield","biometric security":"bioshield",
+    "permissions":"policy","permission governance":"policy","public security feeds":"feeds","security feeds":"feeds","feeds":"feeds","bioshield":"bioshield","bio shield":"bioshield","biometric security":"bioshield","device shield":"deviceshield","device security":"deviceshield","otp shield":"otpshield",
 }
 EXPLANATIONS={
     "risk":"Risk is a heuristic score from zero to one hundred. Low is zero to twenty-nine; medium is thirty to fifty-nine; high is sixty to seventy-nine; critical is eighty to one hundred. It is not an attack probability.",

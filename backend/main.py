@@ -14,7 +14,7 @@ from .core import TOOLS, PROFILES, assess, execute_simulated
 from .fixtures import CASES, run_suite
 from .storage import get_store, StorageUnavailable
 from .intelligence import listing, refresh
-from . import voice, identity, chatbot
+from . import voice, identity, chatbot, shields
 
 ROOT=Path(__file__).resolve().parents[1]
 load_dotenv(ROOT/".env",override=False)
@@ -103,7 +103,9 @@ def config():
 def interact(req:Interaction):
     if not req.instruction.strip(): raise HTTPException(422,"Instruction cannot be blank.")
     def work(t):
-        result=assess(req.instruction,req.profile,req.permissions,req.proposed_action,req.source,t.paused())
+        locked=shields.state(t)["locked"]
+        result=assess(req.instruction,req.profile,req.permissions,req.proposed_action,req.source,t.paused() or locked)
+        if locked:result["reasons"].append("OTP Shield containment is active; simulated execution prohibited.")
         e={"id":str(uuid.uuid4()),"timestamp":now(),"instruction":req.instruction,**result,"outcome":"executed" if result["decision"]=="ALLOW" else "pending" if result["decision"]=="REVIEW" else "blocked","output":execute_simulated(result) if result["decision"]=="ALLOW" else None,"reviewed_at":None}
         t.insert_event(e)
         return e
@@ -117,6 +119,7 @@ def review_event(event_id:str,req:Review):
         if not e: raise HTTPException(404,"Interaction not found.")
         if e["outcome"]!="pending": raise HTTPException(409,"Request has already been resolved.")
         if req.approve:
+            if shields.state(t)["locked"]:raise HTTPException(409,"OTP Shield containment is active.")
             if t.paused(): raise HTTPException(409,"Agent is paused.")
             if not e["reviewable"]: raise HTTPException(409,"Conflicting or unclear requests cannot be approved; resubmit clarified instruction.")
             check=assess(e["instruction"],e["profile"],e["permissions"],e["action"],e["source"],False)
@@ -129,6 +132,7 @@ def review_event(event_id:str,req:Review):
 @app.post("/api/pause")
 def pause(req:Pause):
     def work(t):
+        if not req.paused and shields.state(t)["locked"]:raise HTTPException(409,"Resolve OTP Shield containment first.")
         t.set_paused(req.paused)
         return {"paused":req.paused}
     return storage().write(work)
@@ -139,7 +143,7 @@ def dashboard():
         count=lambda predicate:sum(g["count"] for g in groups if predicate(g))
         return {"total":count(lambda g:True),"threats":count(lambda g:g["threat"]),"violations":count(lambda g:g["violation"]),
                 "blocked":count(lambda g:g["outcome"] in ("blocked","denied")),"pending":count(lambda g:g["outcome"]=="pending"),
-                "executed":count(lambda g:g["outcome"] in ("executed","approved")),"paused":t.paused(),
+                "executed":count(lambda g:g["outcome"] in ("executed","approved")),"paused":t.paused(),"shield_locked":shields.state(t)["locked"],"device_count":len(shields.state(t)["devices"]),
                 "distribution":{band:count(lambda g:g["band"]==band) for band in ["Low","Medium","High","Critical"]},
                 "activity":[{"timestamp":e["timestamp"],"risk":e["risk_score"],"threat":int(e["threat_detected"])} for e in reversed(events)],
                 "recent":events[:8]}
@@ -156,6 +160,17 @@ class DeviceResponse(BaseModel):
     credential:dict
 class DeviceRevoke(BaseModel):
     id:str=Field(min_length=1,max_length=2048)
+
+@app.get("/api/shields")
+def shield_status():return storage().read(shields.state)
+@app.post("/api/shields/devices",status_code=201)
+def shield_enroll(req:shields.Posture):return storage().write(lambda t:shields.register(t,req))
+@app.delete("/api/shields/devices/{device_id}")
+def shield_remove(device_id:str):return storage().write(lambda t:shields.remove(t,device_id))
+@app.post("/api/shields/otp")
+def shield_otp(req:shields.OTPScenario):return storage().write(lambda t:shields.otp(t,req))
+@app.post("/api/shields/recover")
+def shield_recover(req:shields.Recovery):return storage().write(shields.recover)
 
 @app.get("/api/identity/devices")
 def identity_devices():

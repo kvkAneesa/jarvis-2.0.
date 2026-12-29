@@ -19,6 +19,11 @@ class StorageUnavailable(Exception):
 
 class SQLiteTransaction:
     def __init__(self,c): self.c=c
+    def get_shield(self):
+        row=self.c.execute("SELECT value FROM settings WHERE key='shield'").fetchone()
+        return json.loads(row["value"]) if row else None
+    def save_shield(self,state):
+        self.c.execute("INSERT INTO settings VALUES ('shield',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(json.dumps(state),))
     def devices(self):
         return [json.loads(r["payload"]) for r in self.c.execute("SELECT payload FROM device_credentials")]
     def save_device(self,d):
@@ -94,6 +99,11 @@ class SQLiteStore:
 
 class MongoTransaction:
     def __init__(self,db,session=None): self.db=db;self.session=session
+    def get_shield(self):
+        row=self.db.settings.find_one({"_id":"shield"},session=self.session)
+        return row["payload"] if row else None
+    def save_shield(self,state):
+        self.db.settings.update_one({"_id":"shield"},{"$set":{"payload":state}},upsert=True,session=self.session)
     def devices(self):
         return [d["payload"] for d in self.db.device_credentials.find({},session=self.session)]
     def save_device(self,d):
