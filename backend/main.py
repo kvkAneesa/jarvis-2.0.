@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from .core import TOOLS, PROFILES, assess, execute_simulated
 from .fixtures import CASES, run_suite
 from .storage import get_store, StorageUnavailable
+from .intelligence import listing, refresh
 
 ROOT=Path(__file__).resolve().parents[1]
 load_dotenv(ROOT/".env",override=False)
@@ -114,6 +115,10 @@ def dashboard():
         events=t.events()
         return {"total":len(events),"threats":sum(e["threat_detected"] for e in events),"violations":sum(e["permission_violation"] for e in events),"blocked":sum(e["outcome"] in ("blocked","denied") for e in events),"pending":sum(e["outcome"]=="pending" for e in events),"executed":sum(e["outcome"] in ("executed","approved") for e in events),"paused":t.paused(),"distribution":{band:sum(e["risk_band"]==band for e in events) for band in ["Low","Medium","High","Critical"]},"activity": [{"timestamp":e["timestamp"],"risk":e["risk_score"],"threat":int(e["threat_detected"])} for e in reversed(events[:30])],"recent":events[:8]}
     return storage().read(work)
+@app.get("/api/intelligence")
+def intelligence(): return listing(storage())
+@app.post("/api/intelligence/refresh")
+def refresh_intelligence(): return refresh(storage())
 @app.get("/api/scenarios")
 def scenarios():
     return [{"test_id":i,"category":g,"input":t,"profile":p,"expected_decision":d,"synthetic_signal":s} for i,g,t,p,_,_,_,s,d,_ in CASES]

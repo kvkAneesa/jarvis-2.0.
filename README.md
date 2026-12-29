@@ -84,3 +84,7 @@ The root `render.yaml` and multi-stage `Dockerfile` build the React frontend and
 - Check `/api/health` for readiness and run the 18 controlled scenarios.
 
 The auth gate denies unsecured hosted operations and rejects cross-origin writes. No paid plan is configured. Render free services may sleep; MongoDB Atlas handles database durability independently. The container has not been built in an environment with Docker yet, and deployment requires a connected Render account and Atlas secret configuration.
+
+### Public security feeds
+
+Open **Public Security Feeds** and select **Refresh sources**. The backend queries the official CISA KEV GitHub mirror and NIST NVD API 2.0 for aggregate counts only. API inputs are fixed server-side, responses are bounded, and no source descriptions or exploit details are stored. Cached results, attempt timestamps and last successful sync timestamps persist in SQLite or MongoDB. Refreshes are rate-limited to once per two hours per source. Failures retain previously successful counts and visibly report unavailability. No API key is required for these limited queries. External counts are not JARVIS detection metrics; this does not monitor real agent attacks or execute live actions.

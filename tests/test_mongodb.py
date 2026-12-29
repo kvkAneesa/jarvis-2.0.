@@ -44,6 +44,17 @@ class MongoAPI(unittest.TestCase):
         self.assertEqual(self.c.post(f"/api/interactions/{e['id']}/review",json={"approve":True}).status_code,200)
         self.assertEqual(self.c.post(f"/api/interactions/{e['id']}/review",json={"approve":True}).status_code,409)
         self.assertEqual(self.store.db.reviews.count_documents({"event_id":e["id"]}),1)
+    def test_public_feed_api_persists_aggregate_metadata(self):
+        self.assertIsNone(self.c.get("/api/intelligence").json()[0]["count"])
+        with patch("backend.intelligence.fetch_count",side_effect=[300,15]) as fetch:
+            response=self.c.post("/api/intelligence/refresh")
+            self.assertEqual(response.status_code,200)
+            self.assertEqual([r["count"] for r in response.json()],[300,15])
+            self.assertEqual(self.store.db.intelligence.count_documents({}),2)
+            self.assertEqual(self.store.db.intelligence.find_one({"_id":"cisa"})["payload"]["count"],300)
+            self.c.post("/api/intelligence/refresh")
+            self.assertEqual(fetch.call_count,2)
+        self.assertEqual(self.c.get("/api/intelligence").json(),response.json())
     def test_reports_and_exports(self):
         r=self.c.post("/api/reports");self.assertEqual(r.status_code,201);data=r.json()
         self.assertEqual(data["metrics"]["passed"],18)

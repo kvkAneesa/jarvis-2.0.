@@ -19,6 +19,11 @@ class StorageUnavailable(Exception):
 
 class SQLiteTransaction:
     def __init__(self,c): self.c=c
+    def get_intelligence(self,key):
+        row=self.c.execute("SELECT payload FROM intelligence WHERE source=?",(key,)).fetchone()
+        return json.loads(row["payload"]) if row else None
+    def save_intelligence(self,key,data):
+        self.c.execute("INSERT INTO intelligence VALUES (?,?) ON CONFLICT(source) DO UPDATE SET payload=excluded.payload",(key,json.dumps(data)))
     def paused(self):
         row=self.c.execute("SELECT value FROM settings WHERE key='paused'").fetchone()
         return bool(row and row["value"]=="1")
@@ -55,6 +60,7 @@ class SQLiteStore:
             c.execute("CREATE TABLE IF NOT EXISTS reviews (id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), created_at TEXT NOT NULL, decision TEXT NOT NULL)")
             c.execute("CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, payload TEXT NOT NULL)")
             c.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            c.execute("CREATE TABLE IF NOT EXISTS intelligence (source TEXT PRIMARY KEY, payload TEXT NOT NULL)")
             c.commit()
             yield c
             c.commit()
@@ -72,6 +78,11 @@ class SQLiteStore:
 
 class MongoTransaction:
     def __init__(self,db,session=None): self.db=db;self.session=session
+    def get_intelligence(self,key):
+        row=self.db.intelligence.find_one({"_id":key},session=self.session)
+        return row["payload"] if row else None
+    def save_intelligence(self,key,data):
+        self.db.intelligence.replace_one({"_id":key},{"_id":key,"payload":data},upsert=True,session=self.session)
     def paused(self):
         row=self.db.settings.find_one({"_id":"control"},session=self.session)
         return bool(row and row.get("paused",False))
@@ -102,6 +113,7 @@ class MongoStore:
         self.client=client;self.db=client[database]
         # Initializes one shared lock/control document and indexed collections.
         self.db.settings.update_one({"_id":"control"},{"$setOnInsert":{"paused":False,"revision":0}},upsert=True)
+        self.db.intelligence.create_index([("payload.last_attempt",-1)])
         self.db.events.create_index([("timestamp",-1)])
         self.db.reports.create_index([("created_at",-1)])
         self.db.reviews.create_index([("event_id",1)],unique=True)
