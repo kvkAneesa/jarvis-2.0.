@@ -1,4 +1,5 @@
-import base64, binascii, csv, hmac, io, os, uuid, sqlite3
+import asyncio, base64, binascii, csv, hmac, io, logging, os, uuid, sqlite3
+from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,7 +33,27 @@ class Review(BaseModel):
 class Pause(BaseModel):
     model_config=ConfigDict(extra="forbid")
     paused: bool
-app=FastAPI(title="JARVIS 2.0",version="1.0.0",description="Local defensive sandbox. Fictional resources only.")
+async def startup_feeds():
+    # A bounded, background attempt on startup; explicit user refresh remains available.
+    try:
+        results=await asyncio.to_thread(lambda:refresh(storage()))
+        logging.getLogger("uvicorn.error").info("Public feed sync status: %s", ", ".join(f"{r['id']}={r['status']}" for r in results))
+    except (StorageUnavailable,PyMongoError,sqlite3.Error):
+        logging.getLogger("uvicorn.error").warning("Public feed sync skipped: database unavailable")
+
+@asynccontextmanager
+async def lifespan(app):
+    task=None
+    if os.getenv("JARVIS_PUBLIC_FEEDS_AUTOSYNC", "false").lower() in {"true","yes","1"}:
+        task=asyncio.create_task(startup_feeds())
+    try: yield
+    finally:
+        if task and not task.done():
+            task.cancel()
+            try: await task
+            except asyncio.CancelledError: pass
+
+app=FastAPI(lifespan=lifespan,title="JARVIS 2.0",version="1.0.0",description="Local defensive sandbox. Fictional resources only.")
 def auth_required():
     return os.getenv("JARVIS_REQUIRE_AUTH","false").strip().lower() in {"1","true","yes"} or bool(os.getenv("JARVIS_WEB_PASSWORD"))
 @app.middleware("http")

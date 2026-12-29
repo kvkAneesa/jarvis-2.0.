@@ -88,3 +88,5 @@ The auth gate denies unsecured hosted operations and rejects cross-origin writes
 ### Public security feeds
 
 Open **Public Security Feeds** and select **Refresh sources**. The backend queries the official CISA KEV GitHub mirror and NIST NVD API 2.0 for aggregate counts only. API inputs are fixed server-side, responses are bounded, and no source descriptions or exploit details are stored. Cached results, attempt timestamps and last successful sync timestamps persist in SQLite or MongoDB. Refreshes are rate-limited to once per two hours per source. Failures retain previously successful counts and visibly report unavailability. No API key is required for these limited queries. External counts are not JARVIS detection metrics; this does not monitor real agent attacks or execute live actions.
+
+Render enables `JARVIS_PUBLIC_FEEDS_AUTOSYNC=true` for a bounded background refresh on startup. It respects the same persisted cooldown. Local runs leave this disabled by default. Logs report source status, not credentials or raw response content.

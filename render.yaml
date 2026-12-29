@@ -16,3 +16,5 @@ services:
         value: "true"
       - key: JARVIS_WEB_PASSWORD
         sync: false
+      - key: JARVIS_PUBLIC_FEEDS_AUTOSYNC
+        value: "true"

@@ -1,8 +1,10 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from backend.intelligence import listing, refresh
+from backend import main
 from backend.storage import SQLiteStore
 import httpx
 
@@ -27,3 +29,9 @@ class IntelligenceTest(unittest.TestCase):
         self.assertEqual(results[0]['count'],42)
         self.assertEqual(results[0]['status'],'unavailable')
         self.assertIsNone(results[1]['count'])
+
+    def test_startup_sync_reports_result(self):
+        with patch.object(main,'storage',return_value=self.store), patch('backend.intelligence.fetch_count',side_effect=[25,5]), self.assertLogs('uvicorn.error',level='INFO') as logs:
+            asyncio.run(main.startup_feeds())
+        self.assertIn('cisa=ok, nvd=ok',' '.join(logs.output))
+        self.assertEqual([x['count'] for x in listing(self.store)],[25,5])
